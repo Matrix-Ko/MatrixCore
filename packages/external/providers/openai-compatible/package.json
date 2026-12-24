@@ -1,0 +1,7 @@
+{
+  "name": "@matrixcore/model-openai-compatible",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "main": "src/provider.ts"
+}

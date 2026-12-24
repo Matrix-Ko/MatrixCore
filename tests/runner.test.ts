@@ -1,0 +1,161 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { Kernel } from "../packages/kernel/src/kernel.ts";
+import { Logger } from "../packages/kernel/src/lifecycle/logger.ts";
+import type { ModelEvent, ModelPort, ModelRequest } from "../packages/kernel/src/ports/model.ts";
+import type { ToolPort } from "../packages/kernel/src/ports/tool.ts";
+import type { PromptPort } from "../packages/kernel/src/ports/prompt.ts";
+import type { ProtocolAdapter, AdapterContext } from "../packages/kernel/src/protocol/adapter.ts";
+import type { EventEnvelope, OutboundDeltaPayload, OutboundMessagePayload } from "../packages/kernel/src/model/types.ts";
+
+const silent = () => new Logger("error", () => {});
+const tick = (ms = 20) => new Promise((r) => setTimeout(r, ms));
+
+class CollectAdapter implements ProtocolAdapter {
+  readonly name: string;
+  ctx!: AdapterContext;
+  events: EventEnvelope[] = [];
+  constructor(name = "fake") { this.name = name; }
+  start(ctx: AdapterContext) { this.ctx = ctx; ctx.subscribe((e) => { if (e.channel?.protocol === this.name) this.events.push(e); }); }
+  stop() {}
+  send(text: string, channelId = "c1") {
+    this.ctx.emit("inbound.message", { text }, { channel: { protocol: this.name, channelId } });
+  }
+  messages(): string[] {
+    return this.events.filter((e) => e.type === "outbound.message")
+      .map((e) => (e.payload as OutboundMessagePayload).text);
+  }
+  deltas(): string {
+    return this.events.filter((e) => e.type === "outbound.delta")
+      .map((e) => (e.payload as OutboundDeltaPayload).delta).join("");
+  }
+}
+
+function scriptedModel(script: ModelEvent[][]): ModelPort & { requests: ModelRequest[] } {
+  const requests: ModelRequest[] = [];
+  return {
+    requests,
+    async *chat(req) {
+      requests.push(structuredClone(req));
+      const steps = script.shift() ?? [{ type: "text_delta", delta: "default" }, { type: "done" }];
+      for (const event of steps) yield event;
+    },
+  };
+}
+
+test("模型模式：流式增量 + 多轮历史记忆", async () => {
+  const model = scriptedModel([
+    [{ type: "text_delta", delta: "你" }, { type: "text_delta", delta: "好" }, { type: "done" }],
+    [{ type: "text_delta", delta: "记得" }, { type: "done" }],
+  ]);
+  const kernel = new Kernel({ logger: silent(), model });
+  const adapter = new CollectAdapter();
+  await kernel.use(adapter);
+  await kernel.start();
+  adapter.send("第一句");
+  await tick();
+  adapter.send("第二句");
+  await tick();
+  assert.deepEqual(adapter.messages(), ["你好", "记得"]);
+  assert.equal(adapter.deltas(), "你好记得");
+  // 第二轮请求里应带上第一轮用户与助手消息
+  const second = model.requests[1].messages.map((m) => `${m.role}:${m.content}`);
+  assert.deepEqual(second, ["user:第一句", "assistant:你好", "user:第二句"]);
+  await kernel.stop();
+});
+
+test("工具调用：ToolPort 执行结果回写后继续调模型", async () => {
+  const model = scriptedModel([
+    [
+      { type: "text_delta", delta: "我查一下" },
+      { type: "tool_call", call: { id: "call_1", name: "lookup", arguments: { q: "x" } } },
+      { type: "done" },
+    ],
+    [{ type: "text_delta", delta: "查到了" }, { type: "done" }],
+  ]);
+  const tool: ToolPort = {
+    listTools: () => [{ name: "lookup", description: "查询", parameters: { type: "object", properties: {} } }],
+    execute: (call) => ({ callId: call.id, name: call.name, output: { result: 42 } }),
+  };
+  const prompt: PromptPort = {
+    build: () => [
+      { id: "late", text: "动态段", priority: 200 },
+      { id: "early", text: "静态段", priority: 10 },
+    ],
+  };
+  const kernel = new Kernel({ logger: silent(), model, tool, prompt });
+  const adapter = new CollectAdapter();
+  await kernel.use(adapter);
+  await kernel.start();
+  adapter.send("帮我查");
+  await tick();
+  assert.equal(adapter.messages().at(-1), "查到了");
+  assert.equal(adapter.deltas(), "我查一下查到了");
+  const second = model.requests[1];
+  assert.equal(second.messages[0].role, "system");
+  assert.ok(second.messages[0].content.indexOf("静态段") < second.messages[0].content.indexOf("动态段"));
+  assert.equal(second.tools?.[0].name, "lookup");
+  const toolMsg = second.messages.find((m) => m.role === "tool")!;
+  assert.equal(toolMsg.toolCallId, "call_1");
+  assert.equal(toolMsg.content, '{"result":42}');
+  // 会话里落了工具调用与结果消息
+  const session = kernel.sessions.list()[0];
+  assert.equal(session.messages.some((m) => m.role === "tool"), true);
+  await kernel.stop();
+});
+
+test("工具执行异常转成错误结果，不崩回合", async () => {
+  const model = scriptedModel([
+    [{ type: "tool_call", call: { id: "c1", name: "bad", arguments: {} } }, { type: "done" }],
+    [{ type: "text_delta", delta: "工具挂了，但回合完成" }, { type: "done" }],
+  ]);
+  const tool: ToolPort = {
+    listTools: () => [],
+    execute: () => { throw new Error("boom"); },
+  };
+  const kernel = new Kernel({ logger: silent(), model, tool });
+  const adapter = new CollectAdapter();
+  await kernel.use(adapter);
+  await kernel.start();
+  adapter.send("试试");
+  await tick();
+  assert.equal(adapter.messages().at(-1), "工具挂了，但回合完成");
+  const toolMsg = model.requests[1].messages.find((m) => m.role === "tool")!;
+  assert.match(toolMsg.content, /boom/);
+  await kernel.stop();
+});
+
+test("超过最大迭代次数时报错并回错误消息", async () => {
+  const loop: ModelEvent[] = [
+    { type: "tool_call", call: { id: "c1", name: "again", arguments: {} } },
+    { type: "done" },
+  ];
+  const model: ModelPort = {
+    async *chat() { yield* loop; },
+  };
+  const tool: ToolPort = { listTools: () => [], execute: (c) => ({ callId: c.id, name: c.name, output: "ok" }) };
+  const kernel = new Kernel({ logger: silent(), model, tool, maxIterations: 2 });
+  const adapter = new CollectAdapter();
+  await kernel.use(adapter);
+  await kernel.start();
+  adapter.send("循环");
+  await tick();
+  assert.match(adapter.messages().at(-1)!, /max iterations/);
+  await kernel.stop();
+});
+
+test("同一内核同时挂两个适配器，消息不串线", async () => {
+  const kernel = new Kernel({ logger: silent() });
+  const a = new CollectAdapter("alpha");
+  const b = new CollectAdapter("beta");
+  await kernel.use(a);
+  await kernel.use(b);
+  await kernel.start();
+  a.send("来自 A", "x");
+  b.send("来自 B", "x");
+  await tick();
+  assert.deepEqual(a.messages(), ["来自 A"]);
+  assert.deepEqual(b.messages(), ["来自 B"]);
+  assert.equal(kernel.sessions.count(), 2);
+  await kernel.stop();
+});

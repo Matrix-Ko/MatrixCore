@@ -1,0 +1,14 @@
+[Unit]
+Description=MatrixCore agent kernel
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/workspace/matrixcore
+EnvironmentFile=-%h/.config/matrixcore/env
+ExecStart=/usr/bin/env node packages/kernel/src/main.ts --adapter packages/protocol-adapters/http/src/adapter.ts --adapter packages/protocol-adapters/matrixbot/src/adapter.ts --db %h/.matrixcore/core.db
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target

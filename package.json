@@ -1,0 +1,15 @@
+{
+  "name": "matrixcore",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "MatrixBot 专用 Agent 内核：独立进程运行的微内核",
+  "scripts": {
+    "start": "node packages/kernel/src/main.ts",
+    "test": "node --test --test-concurrency=1 tests/*.test.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}
