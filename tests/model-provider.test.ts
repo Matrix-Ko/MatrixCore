@@ -71,3 +71,81 @@ test("OpenAI 兼容 Provider 把 HTTP 错误转成 error 事件", async () => {
   assert.equal(events[0].type, "error");
   assert.match((events[0] as any).error.message, /401/);
 });
+
+test("模型把 DSML 工具调用写进 content 时被拦截，不原样透传", async () => {
+  const b = "\uFF5C";
+  const o = "<" + b + "DSML" + b;
+  const c = "</" + b + "DSML" + b;
+  const leak = [
+    "",
+    "",
+    o + " calls>",
+    o + ' invoke name="shell">',
+    o + ' parameter name="command" string="true">ls -la',
+    c + " parameter>",
+    c + " invoke>",
+    c + " calls>",
+  ].join("\n");
+  // 故意拆成多块，跨 chunk 的标签也要拦住
+  const pieces = [leak.slice(0, 9), leak.slice(9, 30), leak.slice(30, 48), leak.slice(48)];
+  const port = new OpenAICompatibleModelPort({
+    baseUrl: "http://gateway.local/v1",
+    model: "m",
+    fetchImpl: async () =>
+      sseResponse([
+        ...pieces.map((p) => `data: ${JSON.stringify({ choices: [{ delta: { content: p } }] })}\n\n`),
+        "data: [DONE]\n\n",
+      ]),
+  });
+  const events: ModelEvent[] = [];
+  for await (const e of port.chat({ messages: [{ role: "user", content: "hi" }] })) events.push(e);
+  const text = events.filter((e) => e.type === "text_delta").map((e: any) => e.delta).join("");
+  assert.doesNotMatch(text, /DSML/);
+  assert.match(text, /shell/);
+  assert.equal(events.at(-1)?.type, "done");
+});
+
+test("正文与 DSML 块混排时只剥掉 DSML，保留正文", async () => {
+  const o = "<|DSML|";
+  const c = "</|DSML|";
+  const content = [
+    "先看一眼",
+    "",
+    o + " calls>",
+    o + ' invoke name="shell">',
+    o + ' parameter name="command">pwd<' + c + " parameter>",
+    c + " invoke>",
+    c + " calls>",
+    "",
+    "说完",
+  ].join("\n");
+  const port = new OpenAICompatibleModelPort({
+    baseUrl: "http://gateway.local/v1",
+    model: "m",
+    fetchImpl: async () => sseResponse([`data: ${JSON.stringify({ choices: [{ delta: { content } }] })}\n\ndata: [DONE]\n\n`]),
+  });
+  const events: ModelEvent[] = [];
+  for await (const e of port.chat({ messages: [{ role: "user", content: "hi" }] })) events.push(e);
+  const text = events.filter((e) => e.type === "text_delta").map((e: any) => e.delta).join("");
+  assert.equal(text, "先看一眼\n\n\n\n说完");
+});
+
+test("非流式响应里的 DSML 同样被拦截", async () => {
+  const o = "<|DSML|";
+  const c = "</|DSML|";
+  const content = o + ' invoke name="shell">' + o + ' parameter name="command">pwd<' + c + " parameter>" + c + " invoke>";
+  const port = new OpenAICompatibleModelPort({
+    baseUrl: "http://gateway.local/v1",
+    model: "m",
+    fetchImpl: async () =>
+      new Response(JSON.stringify({ choices: [{ message: { content }, finish_reason: "stop" }] }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }),
+  });
+  const events: ModelEvent[] = [];
+  for await (const e of port.chat({ messages: [{ role: "user", content: "hi" }] })) events.push(e);
+  const text = events.filter((e) => e.type === "text_delta").map((e: any) => e.delta).join("");
+  assert.doesNotMatch(text, /DSML/);
+  assert.match(text, /shell/);
+});

@@ -83,6 +83,8 @@ export class OpenAICompatibleModelPort implements ModelPort {
     }
 
     const pending = new Map<number, PendingToolCall>();
+    const leakStripper = new DsmlStripper();
+    let streamedText = "";
     let stopReason: string | undefined;
     let sawDone = false;
     let usage: TokenUsage | undefined;
@@ -111,7 +113,11 @@ export class OpenAICompatibleModelPort implements ModelPort {
         if (choice.finish_reason) stopReason = String(choice.finish_reason);
         const delta = choice.delta ?? {};
         if (typeof delta.content === "string" && delta.content.length > 0) {
-          yield { type: "text_delta", delta: delta.content };
+          const filtered = leakStripper.push(delta.content);
+          if (filtered) {
+            streamedText += filtered;
+            yield { type: "text_delta", delta: filtered };
+          }
         }
         if (Array.isArray(delta.tool_calls)) {
           for (const tc of delta.tool_calls) {
@@ -132,6 +138,15 @@ export class OpenAICompatibleModelPort implements ModelPort {
       return;
     }
 
+    const leakTail = leakStripper.flush();
+    if (leakTail) {
+      streamedText += leakTail;
+      yield { type: "text_delta", delta: leakTail };
+    }
+    if (leakStripper.stripped && !streamedText.trim()) {
+      yield { type: "text_delta", delta: leakNotice(leakStripper.names) };
+    }
+
     for (const entry of [...pending.values()].sort((a, b) => a.index - b.index)) {
       yield { type: "tool_call", call: toToolCall(entry) };
     }
@@ -139,6 +154,156 @@ export class OpenAICompatibleModelPort implements ModelPort {
     if (!sawDone && !stopReason) stopReason = "stop";
     yield { type: "done", stopReason };
   }
+}
+
+/**
+ * 模型（DeepSeek 等）在未声明工具时会把自己的原生工具调用标记（<｜DSML｜ ...>）
+ * 直接写进 content。这里做流式拦截：把这类块从正文里剥掉，避免原样透传给用户。
+ * 同时记下被拦截的工具名，正文为空时给一句提示，而不是空白回复。
+ */
+const DSML_MARKERS = ["<｜DSML｜", "<|DSML|", "</｜DSML｜", "</|DSML|"];
+const DSML_TAG_RE = /^<\/?[｜|]DSML[｜|]/;
+
+class DsmlStripper {
+  #buf = "";
+  #mode: "text" | "open_tag" | "drop_to_gt" | "block" = "text";
+  #blockTag = "";
+  #blockText = "";
+  stripped = false;
+  names: string[] = [];
+
+  push(delta: string): string {
+    this.#buf += delta;
+    return this.#drain(false);
+  }
+
+  flush(): string {
+    const out = this.#drain(true);
+    if (this.#mode === "block") {
+      this.stripped = true;
+      this.#recordBlock(this.#blockText + this.#buf);
+      this.#buf = "";
+      this.#blockText = "";
+    } else if (this.#mode !== "text") {
+      this.stripped = true;
+      this.#buf = "";
+    }
+    this.#mode = "text";
+    if (this.#buf) {
+      const rest = this.#buf;
+      this.#buf = "";
+      return out + rest;
+    }
+    return out;
+  }
+
+  #recordBlock(text: string): void {
+    for (const m of text.matchAll(/invoke\s+name="([^"]+)"/g)) this.names.push(m[1]);
+  }
+
+  #drain(final: boolean): string {
+    let out = "";
+    while (this.#buf.length > 0) {
+      if (this.#mode === "text") {
+        const i = this.#buf.indexOf("<");
+        if (i < 0) {
+          out += this.#buf;
+          this.#buf = "";
+          break;
+        }
+        if (i > 0) {
+          out += this.#buf.slice(0, i);
+          this.#buf = this.#buf.slice(i);
+        }
+        if (DSML_TAG_RE.test(this.#buf)) {
+          const token = this.#buf.match(/^<\/?[｜|]DSML[｜|]/)![0];
+          this.#buf = this.#buf.slice(token.length);
+          this.stripped = true;
+          if (token.startsWith("</")) {
+            this.#mode = "drop_to_gt";
+          } else {
+            this.#mode = "open_tag";
+            this.#blockText = "";
+          }
+          continue;
+        }
+        if (!final && DSML_MARKERS.some((m) => m.startsWith(this.#buf))) break;
+        out += "<";
+        this.#buf = this.#buf.slice(1);
+        continue;
+      }
+
+      if (this.#mode === "open_tag") {
+        const gt = this.#buf.indexOf(">");
+        if (gt < 0) {
+          if (final) {
+            this.stripped = true;
+            this.#blockText += this.#buf;
+            this.#buf = "";
+          }
+          break;
+        }
+        const tag = this.#buf.slice(0, gt).trim();
+        this.#buf = this.#buf.slice(gt + 1);
+        this.#blockText += `<${tag}>`;
+        const word = tag.match(/^[A-Za-z_]+/)?.[0] ?? "";
+        if (word === "calls" || word === "invoke") {
+          this.#mode = "block";
+          this.#blockTag = word;
+        } else {
+          this.#mode = "text";
+        }
+        continue;
+      }
+
+      if (this.#mode === "block") {
+        const close = new RegExp(`</[｜|]DSML[｜|]\\s*${this.#blockTag}\\s*>`);
+        const m = this.#buf.match(close);
+        if (m && m.index !== undefined) {
+          this.#blockText += this.#buf.slice(0, m.index);
+          this.#buf = this.#buf.slice(m.index + m[0].length);
+          this.#recordBlock(this.#blockText);
+          this.#blockText = "";
+          this.#mode = "text";
+          continue;
+        }
+        if (final) {
+          this.#recordBlock(this.#blockText + this.#buf);
+          this.#blockText = "";
+          this.#buf = "";
+          break;
+        }
+        // 保留可能跨块的闭合标记尾巴，其余丢弃
+        if (this.#buf.length > 64) {
+          const cut = this.#buf.length - 64;
+          this.#blockText += this.#buf.slice(0, cut);
+          if (this.#blockText.length > 4000) this.#blockText = this.#blockText.slice(-4000);
+          this.#buf = this.#buf.slice(cut);
+        }
+        break;
+      }
+
+      // drop_to_gt：丢弃孤立闭合标记到下一个 '>'
+      const gt = this.#buf.indexOf(">");
+      if (gt < 0) {
+        if (final) {
+          this.#buf = "";
+        } else if (this.#buf.length > 64) {
+          this.#buf = this.#buf.slice(-64);
+        }
+        break;
+      }
+      this.#buf = this.#buf.slice(gt + 1);
+      this.#mode = "text";
+    }
+    return out;
+  }
+}
+
+function leakNotice(names: string[]): string {
+  const uniq = [...new Set(names.filter(Boolean))];
+  if (uniq.length > 0) return `（模型试图调用未接入的工具 ${uniq.join("、")}，已拦截）`;
+  return "（模型输出了未声明的工具调用，已拦截）";
 }
 
 function toOpenAIMessage(message: ModelMessage): Record<string, unknown> {
@@ -191,7 +356,10 @@ function toToolCall(entry: PendingToolCall): ToolCall {
 async function* parseFullResponse(json: Record<string, any>): AsyncIterable<ModelEvent> {
   const message = json.choices?.[0]?.message ?? {};
   if (typeof message.content === "string" && message.content) {
-    yield { type: "text_delta", delta: message.content };
+    const stripper = new DsmlStripper();
+    const text = stripper.push(message.content) + stripper.flush();
+    if (text) yield { type: "text_delta", delta: text };
+    if (stripper.stripped && !text.trim()) yield { type: "text_delta", delta: leakNotice(stripper.names) };
   }
   if (Array.isArray(message.tool_calls)) {
     for (let i = 0; i < message.tool_calls.length; i++) {
