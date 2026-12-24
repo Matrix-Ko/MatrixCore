@@ -1,0 +1,7 @@
+{
+  "name": "@matrixcore/capability-matrix-memory",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "MatrixCore 长期记忆工具包：对接 MatrixBot 共用的 matrix-memory 服务（默认 127.0.0.1:8791）"
+}

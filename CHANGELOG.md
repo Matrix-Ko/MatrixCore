@@ -1,5 +1,12 @@
 # CHANGELOG
 
+## 2026-12-24 · 长期记忆接口接入（与 MatrixBot 共用 matrix-memory）
+
+- 新增内核外包 `packages/external/capabilities/matrix-memory`：通过 `ToolPort` 接入 MatrixBot 全平台共用的 matrix-memory 服务（127.0.0.1:8791），提供 `memory_context`、`memory_index`、`memory_read`、`memory_capabilities`、`memory_search`、`memory_add`、`memory_update`、`memory_delete`、`memory_stats` 9 个工具；默认写入当前 Agent 桶（`scope=agent`），支持 `scope=global/project`，与 MatrixBot 的目录注入 / `MEMORY` / `MEMORY_READ` / `RULE` 协议共用同一账号记忆。
+- `main.ts` 增加 `MATRIXCORE_MEMORY` 开关及 `MATRIXCORE_MEMORY_*` 配置，启动日志输出 `memoryTools`；本地工具、记忆工具、能力网关按工具名组合路由。
+- Harness 默认最大迭代数由 8 提到 16、单回合最大工具调用由 16 提到 32，避免多步工具任务触发 `turn exceeded max iterations (8)`。
+- 新增 7 项 `matrix-memory` 单测（测试总数 56）。
+
 ## 2026-12-24 · 本地 Agent 工具接入
 
 - 新增内核外包 `packages/external/capabilities/local-tools`：实现 OpenCode 同类本地工具 `read`、`write`、`edit`、`patch`、`shell`/`bash`、`glob`、`grep`、`webfetch`、`websearch`、`todowrite`、`skill`、`subagent`，通过 `ToolPort` 接入内核，内核代码不含具体工具实现。

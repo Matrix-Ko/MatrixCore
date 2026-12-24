@@ -23,6 +23,7 @@ const DEFAULT_ADAPTER = new URL("../../protocol-adapters/cli/src/adapter.ts", im
 const DEFAULT_MODEL_MODULE = new URL("../../external/providers/openai-compatible/src/provider.ts", import.meta.url).href;
 const DEFAULT_CAPABILITY_MODULE = new URL("../../external/capabilities/http-client/src/client.ts", import.meta.url).href;
 const DEFAULT_LOCAL_TOOLS_MODULE = new URL("../../external/capabilities/local-tools/src/port.ts", import.meta.url).href;
+const DEFAULT_MEMORY_TOOLS_MODULE = new URL("../../external/capabilities/matrix-memory/src/port.ts", import.meta.url).href;
 const DEFAULT_SUMMARIZER_MODULE = new URL("../../external/context/summarizer/src/summarizer.ts", import.meta.url).href;
 
 function parseArgs(argv: string[]): CliArgs {
@@ -81,11 +82,18 @@ async function loadLocalTools(model?: ModelPort, modelName?: string): Promise<To
   return mod.createLocalToolPort(process.env, { model, modelName });
 }
 
-async function composeTools(local?: ToolPort, remote?: ToolPort): Promise<ToolPort | undefined> {
-  if (!local) return remote;
-  if (!remote) return local;
+async function loadMemoryTools(agentId: string): Promise<ToolPort | undefined> {
+  const mod = await import(DEFAULT_MEMORY_TOOLS_MODULE);
+  if (!mod.memoryToolsEnabled(process.env)) return undefined;
+  return mod.createMatrixMemoryToolPort(process.env, { agentId });
+}
+
+async function composeTools(...ports: Array<ToolPort | undefined>): Promise<ToolPort | undefined> {
+  const valid = ports.filter((p): p is ToolPort => !!p);
+  if (valid.length === 0) return undefined;
+  if (valid.length === 1) return valid[0];
   const mod = await import(DEFAULT_LOCAL_TOOLS_MODULE);
-  return mod.composeToolPorts(local, remote);
+  return mod.composeToolPorts(...valid);
 }
 
 async function loadContextPort(model?: ModelPort): Promise<ContextPort | undefined> {
@@ -102,7 +110,8 @@ async function main(): Promise<void> {
   const { model, modelName } = await loadModelPort(args.modelModule);
   const { prompt, tool: gatewayTool } = await loadCapabilities();
   const localTool = await loadLocalTools(model, modelName);
-  const tool = await composeTools(localTool, gatewayTool);
+  const memoryTool = await loadMemoryTools(args.agentId);
+  const tool = await composeTools(localTool, memoryTool, gatewayTool);
   const context = await loadContextPort(model);
   const limits = resolveLimits(limitsFromEnv(process.env));
   const policy = policyFromEnv(process.env);
@@ -149,6 +158,7 @@ async function main(): Promise<void> {
     adapters: kernel.health().adapters,
     modelMode: !!model,
     localTools: !!localTool,
+    memoryTools: !!memoryTool,
     gatewayTools: !!gatewayTool,
     policy: policy ? "enabled" : "disabled",
     contextSummary: context ? (process.env.MATRIXCORE_CONTEXT_SUMMARY ?? "extractive") : "off",

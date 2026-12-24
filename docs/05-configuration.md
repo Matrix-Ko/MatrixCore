@@ -46,6 +46,19 @@ MATRIXCORE_WEBSEARCH_ENDPOINT=https://www.bing.com/search?format=rss&count=8&q={
 
 内置本地工具：`read`、`write`、`edit`、`patch`、`shell`/`bash`、`glob`、`grep`、`webfetch`、`websearch`（Bing RSS）、`todowrite`（按会话保存在内存）、`skill`（读取本地 SKILL.md）、`subagent`（同步子 Agent，不能再派生）。需要审批或白名单时用 `MATRIXCORE_TOOL_ALLOWLIST` / `MATRIXCORE_TOOL_DENYLIST` 约束。
 
+长期记忆工具（内核外的 `packages/external/capabilities/matrix-memory`，对接 MatrixBot 全平台共用的 matrix-memory 服务 `~/matrix-memory`，默认 `127.0.0.1:8791`，和 MatrixBot 的长期记忆目录 / `MEMORY` / `MEMORY_READ` / `RULE` 协议读写同一份账号记忆）：
+
+```
+MATRIXCORE_MEMORY=1                      # 1/on/true 开启，默认关闭
+MATRIXCORE_MEMORY_BASE_URL=http://127.0.0.1:8791
+MATRIXCORE_MEMORY_ACCOUNT=acct-a       # 账号，默认同 matrix-memory（acct-a）
+MATRIXCORE_MEMORY_SCOPE_REF=<agent-id>   # 可选：默认用内核 agentId；填 MatrixBot 侧对应 Agent 的 id 时两边共享 Agent 桶
+MATRIXCORE_MEMORY_SOURCE=matrixcore:agent
+MATRIXCORE_MEMORY_TIMEOUT_MS=8000
+```
+
+内置记忆工具：`memory_context`、`memory_index`、`memory_read`、`memory_capabilities`、`memory_search`、`memory_add`、`memory_update`、`memory_delete`、`memory_stats`。默认 `scope=agent`（写进当前 `scope_ref` 的 Agent 桶），`scope=global` 全平台共享；本机回环访问无需 token，非回环需 Bearer token。同时配置本地工具 / 记忆工具 / 外部能力网关时按工具名自动组合路由。
+
 能力网关约定：
 
 - `GET /prompt?agentId=&sessionId=&protocol=` → `{"segments":[{"id","text","dynamic?","priority?"}]}`
@@ -85,8 +98,8 @@ MATRIXCORE_MATRIXBOT_TOKEN=<可选>
 Harness 边界（全部有默认值，可按需覆盖；`MATRIXCORE_LIMITS` 可传 JSON 批量覆盖）：
 
 ```
-MATRIXCORE_MAX_ITERATIONS=8
-MATRIXCORE_MAX_TOOL_CALLS=16
+MATRIXCORE_MAX_ITERATIONS=16
+MATRIXCORE_MAX_TOOL_CALLS=32
 MATRIXCORE_MAX_TOOL_CALLS_PER_ROUND=8
 MATRIXCORE_MAX_TOOL_PARALLEL=4
 MATRIXCORE_TOOL_TIMEOUT_MS=60000

@@ -37,8 +37,8 @@ export interface HarnessLimits {
 }
 
 export const DEFAULT_LIMITS: HarnessLimits = {
-  maxIterations: 8,
-  maxToolCalls: 16,
+  maxIterations: 16,
+  maxToolCalls: 32,
   maxToolCallsPerRound: 8,
   maxToolParallel: 4,
   toolTimeoutMs: 60_000,
