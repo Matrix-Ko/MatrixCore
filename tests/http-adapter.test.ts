@@ -221,3 +221,30 @@ test("MatrixBot 适配器走 /matrixbot 路径前缀，可与 http 同时挂载"
     await kernel.stop();
   }
 });
+
+test("HTTP 适配器：超大请求体返回 413 而不是断开连接", async () => {
+  const kernel = new Kernel({ logger: silent() });
+  const adapter = new HttpAdapter({ port: 0, protocolName: "http" });
+  await kernel.use(adapter);
+  await kernel.start();
+  const base = `http://127.0.0.1:${adapter.port}`;
+  try {
+    const big = JSON.stringify({ channelId: "c-big", text: "a".repeat(1_100_000) });
+    const res = await fetch(`${base}/v1/messages`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: big,
+    });
+    assert.equal(res.status, 413);
+    assert.deepEqual(await res.json(), { error: "body_too_large" });
+
+    const cancel = await fetch(`${base}/v1/cancel`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: big,
+    });
+    assert.equal(cancel.status, 413);
+  } finally {
+    await kernel.stop();
+  }
+});

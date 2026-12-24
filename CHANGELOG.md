@@ -1,5 +1,16 @@
 # CHANGELOG
 
+## 2026-12-24 · 功能测试与 Bug 修复
+
+- `read`：修正 `offset` 越界时错误返回最后一行的问题；文件末尾换行不再被当成额外空行；空文件明确提示。
+- `write`：缺少 `content` 时返回参数错误，不再把目标文件覆盖成空文件。
+- `grep`：默认恢复为区分大小写（与工具说明一致），`caseSensitive:false` 才加 `-i`。
+- `patch`：`*** Move to:` 指向同一路径时不再把文件写完又删掉；支持 `*** End of File` 标记；`shell` 与 `runCapture` 改用 `StringDecoder` 避免跨 chunk 的 UTF-8 多字节字符被截断。
+- HTTP 适配器：请求体超过 1MB 时返回 `413 {"error":"body_too_large"}`，不再直接断开连接；`cancel` 同样处理。
+- CLI 适配器：流式输出中途失败时仍打印内核返回的错误消息，不再被换行吞掉。
+- 内核：队列超限拒绝入站时同时补发 `turn.finished`（status=failed），保持事件契约完整。
+- 新增 3 项回归测试（测试总数 59）。
+
 ## 2026-12-24 · 长期记忆接口接入（与 MatrixBot 共用 matrix-memory）
 
 - 新增内核外包 `packages/external/capabilities/matrix-memory`：通过 `ToolPort` 接入 MatrixBot 全平台共用的 matrix-memory 服务（127.0.0.1:8791），提供 `memory_context`、`memory_index`、`memory_read`、`memory_capabilities`、`memory_search`、`memory_add`、`memory_update`、`memory_delete`、`memory_stats` 9 个工具；默认写入当前 Agent 桶（`scope=agent`），支持 `scope=global/project`，与 MatrixBot 的目录注入 / `MEMORY` / `MEMORY_READ` / `RULE` 协议共用同一账号记忆。

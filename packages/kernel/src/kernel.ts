@@ -144,6 +144,14 @@ export class Kernel {
           meta: { error: true, dropped: true },
         } satisfies OutboundMessagePayload,
       });
+      await this.bus.emit({
+        id: newId("evt"),
+        type: "turn.finished",
+        ts: Date.now(),
+        sessionId: session.id,
+        channel: event.channel,
+        payload: { turnId: newId("turn"), status: "failed", error: "queue full", durationMs: 0 },
+      });
       return;
     }
     this.#queueDepth.set(session.id, depth + 1);

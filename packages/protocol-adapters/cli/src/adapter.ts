@@ -49,6 +49,8 @@ export class CliAdapter implements ProtocolAdapter {
       const payload = event.payload as OutboundMessagePayload;
       if (this.#streamed) {
         this.#output.write("\n");
+        // 流式输出到一半失败时，内核会再发一条带 meta.error 的 outbound.message；不能吞掉
+        if (payload.meta?.error) this.#output.write(payload.text + "\n");
         this.#streamed = false;
       } else {
         this.#output.write(payload.text + "\n");

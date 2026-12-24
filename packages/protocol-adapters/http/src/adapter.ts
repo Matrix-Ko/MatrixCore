@@ -131,7 +131,8 @@ export class HttpAdapter implements ProtocolAdapter {
     let body: any;
     try {
       body = JSON.parse(await readBody(req));
-    } catch {
+    } catch (err) {
+      if (err instanceof BodyTooLargeError) return sendJson(res, 413, { error: "body_too_large" });
       return sendJson(res, 400, { error: "invalid_json" });
     }
     const channelId = typeof body?.channelId === "string" ? body.channelId.trim() : "";
@@ -150,7 +151,8 @@ export class HttpAdapter implements ProtocolAdapter {
     let body: any;
     try {
       body = JSON.parse(await readBody(req));
-    } catch {
+    } catch (err) {
+      if (err instanceof BodyTooLargeError) return sendJson(res, 413, { error: "body_too_large" });
       return sendJson(res, 400, { error: "invalid_json" });
     }
     const channelId = typeof body?.channelId === "string" ? body.channelId.trim() : "";
@@ -258,21 +260,41 @@ function sendJson(res: ServerResponse, status: number, body: unknown): void {
   res.end(JSON.stringify(body));
 }
 
+class BodyTooLargeError extends Error {
+  constructor() {
+    super("body too large");
+    this.name = "BodyTooLargeError";
+  }
+}
+
 function readBody(req: IncomingMessage, maxBytes = 1_000_000): Promise<string> {
   return new Promise((resolve, reject) => {
     let size = 0;
+    let settled = false;
     const chunks: Buffer[] = [];
-    req.on("data", (chunk: Buffer) => {
+    const onData = (chunk: Buffer) => {
+      if (settled) return;
       size += chunk.length;
       if (size > maxBytes) {
-        reject(new Error("body too large"));
-        req.destroy();
+        settled = true;
+        req.off("data", onData);
+        req.resume(); // 丢弃剩余请求体，保证 413 响应能正常写回
+        reject(new BodyTooLargeError());
         return;
       }
       chunks.push(chunk);
+    };
+    req.on("data", onData);
+    req.on("end", () => {
+      if (settled) return;
+      settled = true;
+      resolve(Buffer.concat(chunks).toString("utf8"));
     });
-    req.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
-    req.on("error", reject);
+    req.on("error", (err) => {
+      if (settled) return;
+      settled = true;
+      reject(err);
+    });
   });
 }
 

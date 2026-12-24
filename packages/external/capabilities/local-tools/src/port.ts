@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { promises as fs } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { StringDecoder } from "node:string_decoder";
 import type { ModelMessage, ModelPort, ToolCall, ToolSpec } from "../../../../kernel/src/ports/model.ts";
 import type { ToolExecutionContext, ToolPort, ToolResult } from "../../../../kernel/src/ports/tool.ts";
 
@@ -319,8 +320,15 @@ export class LocalToolPort implements ToolPort {
     if (!st.isFile()) return { output: `不是普通文件：${raw}`, isError: true };
     const buf = await fs.readFile(abs);
     if (buf.includes(0)) return { output: `二进制文件无法按文本读取：${raw}`, isError: true };
-    const lines = buf.toString("utf8").split(/\r?\n/);
-    const offset = clampInt(args.offset, 1, 1, Math.max(1, lines.length));
+    if (buf.length === 0) return { output: `文件 ${this.#display(abs)} 为空` };
+    const text = buf.toString("utf8");
+    const lines = text.split(/\r?\n/);
+    if (lines.length > 1 && lines[lines.length - 1] === "") lines.pop();
+    const requestedOffset = Number(args.offset);
+    const offset = Number.isFinite(requestedOffset) && requestedOffset >= 1 ? Math.trunc(requestedOffset) : 1;
+    if (offset > lines.length) {
+      return { output: `文件 ${this.#display(abs)} 共 ${lines.length} 行，offset=${offset} 超出末尾` };
+    }
     const limit = clampInt(args.limit, 2000, 1, 2000);
     const end = Math.min(lines.length, offset - 1 + limit);
     const out: string[] = [];
@@ -346,7 +354,8 @@ export class LocalToolPort implements ToolPort {
   async #write(args: Record<string, any>): Promise<HandlerResult> {
     const raw = args.path ?? args.filePath;
     if (typeof raw !== "string" || !raw.trim()) return { output: "缺少参数 path", isError: true };
-    const content = typeof args.content === "string" ? args.content : "";
+    if (typeof args.content !== "string") return { output: "缺少参数 content（字符串）", isError: true };
+    const content = args.content;
     const abs = this.#resolve(raw);
     await fs.mkdir(path.dirname(abs), { recursive: true });
     await fs.writeFile(abs, content, "utf8");
@@ -386,6 +395,7 @@ export class LocalToolPort implements ToolPort {
     if (!command.trim()) return { output: "command 不能为空", isError: true };
     const cwd = args.workdir ? this.#resolve(String(args.workdir)) : this.workdir;
     const timeoutMs = clampInt(args.timeout, this.shellTimeoutMs, 1000, 600_000);
+    if (ctx.signal?.aborted) return { output: "工具执行已取消", isError: true };
     return await new Promise<HandlerResult>((resolve) => {
       const child = spawn("bash", ["-lc", command], {
         cwd,
@@ -395,6 +405,8 @@ export class LocalToolPort implements ToolPort {
       });
       let stdout = "";
       let stderr = "";
+      const outDecoder = new StringDecoder("utf8");
+      const errDecoder = new StringDecoder("utf8");
       let timedOut = false;
       let settled = false;
       const killGroup = (signal: NodeJS.Signals) => {
@@ -416,13 +428,15 @@ export class LocalToolPort implements ToolPort {
         settled = true;
         clearTimeout(timer);
         ctx.signal?.removeEventListener("abort", onAbort);
+        stdout += outDecoder.end();
+        stderr += errDecoder.end();
         const clipped = (s: string) => (s.length > MAX_SHELL_CAPTURE ? `${s.slice(0, MAX_SHELL_CAPTURE)}\n…（输出过长已截断）` : s);
         const header = `exit_code: ${code ?? "null"}${signal ? ` signal: ${signal}` : ""}${timedOut ? " (超时已终止)" : ""}`;
         const out = `${header}\nstdout:\n${clipped(stdout)}${stderr ? `\nstderr:\n${clipped(stderr)}` : ""}`;
         resolve({ output: this.#limit(out), isError: timedOut || code !== 0 });
       };
-      child.stdout.on("data", (d: Buffer) => { if (stdout.length < MAX_SHELL_CAPTURE * 2) stdout += d.toString("utf8"); });
-      child.stderr.on("data", (d: Buffer) => { if (stderr.length < MAX_SHELL_CAPTURE * 2) stderr += d.toString("utf8"); });
+      child.stdout.on("data", (d: Buffer) => { if (stdout.length < MAX_SHELL_CAPTURE * 2) stdout += outDecoder.write(d); });
+      child.stderr.on("data", (d: Buffer) => { if (stderr.length < MAX_SHELL_CAPTURE * 2) stderr += errDecoder.write(d); });
       child.on("error", (err) => {
         stderr += errorText(err);
         finish(null, null);
@@ -458,7 +472,7 @@ export class LocalToolPort implements ToolPort {
     const target = args.path ? this.#resolve(String(args.path)) : this.workdir;
     const limit = clampInt(args.limit, 100, 1, 5000);
     const rgArgs = ["--line-number", "--no-heading", "--color", "never", "--with-filename", "--no-messages"];
-    if (args.caseSensitive !== true) rgArgs.push("-i");
+    if (args.caseSensitive === false) rgArgs.push("-i");
     if (args.literal === true) rgArgs.push("-F");
     if (typeof args.include === "string" && args.include.trim()) rgArgs.push("--glob", args.include.trim());
     rgArgs.push("--", pattern, target);
@@ -844,6 +858,8 @@ function runCapture(
     const child = spawn(command, args, { cwd, env: process.env, stdio: ["ignore", "pipe", "pipe"] });
     let stdout = "";
     let stderr = "";
+    const outDecoder = new StringDecoder("utf8");
+    const errDecoder = new StringDecoder("utf8");
     let settled = false;
     const timer = setTimeout(() => {
       try { child.kill("SIGKILL"); } catch { /* ignore */ }
@@ -853,10 +869,12 @@ function runCapture(
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      stdout += outDecoder.end();
+      stderr += errDecoder.end();
       resolve({ code, stdout, stderr });
     };
-    child.stdout.on("data", (d: Buffer) => { if (stdout.length < 2_000_000) stdout += d.toString("utf8"); });
-    child.stderr.on("data", (d: Buffer) => { if (stderr.length < 100_000) stderr += d.toString("utf8"); });
+    child.stdout.on("data", (d: Buffer) => { if (stdout.length < 2_000_000) stdout += outDecoder.write(d); });
+    child.stderr.on("data", (d: Buffer) => { if (stderr.length < 100_000) stderr += errDecoder.write(d); });
     child.on("error", (err) => {
       stderr += errorText(err);
       done(null);
@@ -875,7 +893,7 @@ async function applyPatchText(
   let i = 0;
   let sawBegin = false;
   const isBoundary = (line: string) =>
-    /^\*\*\* (Add File|Update File|Delete File|End Patch|Begin Patch)/.test(line);
+    /^\*\*\* (Add File|Update File|Delete File|End Patch|End of File|Begin Patch)/.test(line);
 
   while (i < lines.length) {
     const line = lines[i];
@@ -991,7 +1009,7 @@ async function applyPatchText(
       const nextPath = moveTo ? resolvePath(moveTo) : abs;
       await fs.mkdir(path.dirname(nextPath), { recursive: true });
       await fs.writeFile(nextPath, `${contentLines.join("\n")}\n`, "utf8");
-      if (moveTo) {
+      if (moveTo && nextPath !== abs) {
         await fs.unlink(abs);
         summary.push(`移动 ${displayPath(abs)} → ${displayPath(nextPath)}（${hunks} 处修改）`);
       } else {

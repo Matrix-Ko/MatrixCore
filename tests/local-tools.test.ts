@@ -249,3 +249,35 @@ test("CompositeToolPort：本地工具与外部工具按名称路由", async () 
   const unknown = await composed.execute(call("nope", {}), ctx);
   assert.equal(unknown.isError, true);
 });
+
+test("本地工具回归：read 越界 / write 缺 content / grep 默认区分大小写 / patch 原地移动", async () => {
+  await withTempDir(async (dir) => {
+    const port = new LocalToolPort({ workdir: dir });
+    await fs.writeFile(path.join(dir, "f.txt"), "a\nFOO\n", "utf8");
+
+    const past = await port.execute(call("read", { path: "f.txt", offset: 99 }), ctx);
+    assert.equal(past.isError, undefined);
+    assert.match(String(past.output), /共 2 行/);
+    assert.doesNotMatch(String(past.output), /99:/);
+
+    const empty = await fs.writeFile(path.join(dir, "empty.txt"), "", "utf8");
+    assert.ok(empty === undefined);
+    const emptyRead = await port.execute(call("read", { path: "empty.txt" }), ctx);
+    assert.match(String(emptyRead.output), /为空/);
+
+    const noContent = await port.execute(call("write", { path: "f.txt" }), ctx);
+    assert.equal(noContent.isError, true);
+    assert.equal(await fs.readFile(path.join(dir, "f.txt"), "utf8"), "a\nFOO\n");
+
+    const sensitive = await port.execute(call("grep", { pattern: "foo" }), ctx);
+    assert.match(String(sensitive.output), /未找到匹配/);
+    const insensitive = await port.execute(call("grep", { pattern: "foo", caseSensitive: false }), ctx);
+    assert.match(String(insensitive.output), /f\.txt:2:FOO/);
+
+    const moved = await port.execute(call("patch", {
+      patchText: "*** Begin Patch\n*** Update File: f.txt\n*** Move to: f.txt\n@@\n-FOO\n+BAR\n*** End Patch",
+    }), ctx);
+    assert.equal(moved.isError, undefined);
+    assert.equal(await fs.readFile(path.join(dir, "f.txt"), "utf8"), "a\nBAR\n");
+  });
+});

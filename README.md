@@ -15,13 +15,13 @@ MatrixBot 的专用 Agent 内核：独立进程运行的微内核。内核只保
 - M6 扩展能力：完成。工具开始/结束进度事件（`tool.started` / `tool.finished`，HTTP SSE 透传）、上下文摘要压缩中间件（extractive / llm 可配，失败回退内置裁剪）、外部能力网关参考实现（`/prompt`、`/tools`、`/tools/execute` + 演示工具）。
 - M7 本地 Agent 工具：完成。内核外 `local-tools` 包接入 OpenCode 同类工具（read / write / edit / patch / shell / bash / glob / grep / webfetch / websearch / todowrite / skill / subagent），`MATRIXCORE_LOCAL_TOOLS=1` 开启，可与能力网关组合按工具名路由。
 - M8 长期记忆接口：完成。内核外 `matrix-memory` 包通过 `ToolPort` 接入 MatrixBot 共用的 `matrix-memory` 服务（9 个 `memory_*` 工具，默认 Agent 桶，`MATRIXCORE_MEMORY=1` 开启），与 MatrixBot 的长期记忆目录及 `MEMORY` / `MEMORY_READ` / `RULE` 协议共用同一份账号记忆。
-- 测试：56 项 `node:test` 全部通过；已用 Matrix Token API 真实模型做过流式冒烟测试，并通过参考能力网关、本地工具与长期记忆工具完成真实模型调用工具的端到端验证。
+- 测试：59 项 `node:test` 全部通过；已用 Matrix Token API 真实模型做过流式冒烟测试，并通过参考能力网关、本地工具与长期记忆工具完成真实模型调用工具的端到端验证。
 
 ## 快速开始
 
 ```bash
 cd /home/user/workspace/matrixcore
-npm test          # 56 项测试
+npm test          # 59 项测试
 npm start         # CLI 回显模式，一行输入一行输出，EOF / Ctrl-C 退出
 
 # CLI + 真实模型（OpenAI 兼容端点）
@@ -59,7 +59,7 @@ packages/protocol-adapters/
   cli/      CLI 调试适配器
   http/     通用 HTTP 桥接适配器（POST 入站 + SSE 出站）
   matrixbot/ MatrixBot 协议适配器（/matrixbot/v1）
-tests/     56 项内核、Harness 边界、扩展能力、本地工具、长期记忆工具、Provider、能力客户端/参考网关、HTTP 适配器、SQLite、CLI 端到端测试
+tests/     59 项内核、Harness 边界、扩展能力、本地工具、长期记忆工具、Provider、能力客户端/参考网关、HTTP 适配器、SQLite、CLI 端到端测试
 docs/      调研与架构、协议、配置文档
 deploy/    systemd 用户服务模板与环境变量示例
 scripts/   run.sh 启动脚本
