@@ -55,6 +55,7 @@ export interface KernelOptions {
 
 export interface KernelHealth {
   status: "ok" | "degraded";
+  version: string;
   uptimeMs: number;
   adapters: string[];
   sessions: number;
@@ -234,6 +235,7 @@ export class Kernel {
           session,
           agentId: this.agentId,
           channel,
+          ...(typeof payload.systemPrompt === "string" && payload.systemPrompt.trim() ? { systemPrompt: payload.systemPrompt } : {}),
           signal: controller.signal,
           onDelta: (delta) => {
             this.#onDelta?.(session.id, delta);
@@ -466,6 +468,7 @@ export class Kernel {
     const running = this.#running && expected > 0;
     return {
       status: running ? "ok" : "degraded",
+      version: "0.1.0",
       uptimeMs: this.#startedAt ? Date.now() - this.#startedAt : 0,
       adapters: this.#adapters.map((a) => a.name),
       sessions: this.sessions.count(),

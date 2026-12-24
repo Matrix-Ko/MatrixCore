@@ -18,9 +18,9 @@ function charModel(): ModelPort {
   };
 }
 
-async function openSse(url: string) {
+async function openSse(url: string, headers: Record<string, string> = {}) {
   const controller = new AbortController();
-  const res = await fetch(url, { signal: controller.signal });
+  const res = await fetch(url, { signal: controller.signal, headers });
   const reader = res.body!.getReader();
   const decoder = new TextDecoder();
   const events: any[] = [];
@@ -121,6 +121,63 @@ test("HTTP 适配器：参数校验、限流、鉴权", async () => {
     }
     const limited = await fetch(`${base}/v1/messages`, { method: "POST", headers: authHeaders, body: JSON.stringify({ channelId: "c", text: "m3" }) });
     assert.equal(limited.status, 429);
+  } finally {
+    await kernel.stop();
+  }
+});
+
+test("MatrixBot 适配器：systemPrompt 只进本轮上下文，capabilities 需鉴权，turn.finished 透传", async () => {
+  const systemSnapshots: string[] = [];
+  const model: ModelPort = {
+    async *chat(req) {
+      const system = req.messages.filter((m) => m.role === "system").map((m) => m.content).join("\n");
+      systemSnapshots.push(system);
+      const last = [...req.messages].reverse().find((m) => m.role === "user")!;
+      yield { type: "text_delta", delta: `回复：${last.content}` };
+      yield { type: "done" };
+    },
+  };
+  const kernel = new Kernel({ logger: silent(), model });
+  const mb = new MatrixBotAdapter({ port: 0, token: "tk" });
+  await kernel.use(mb);
+  await kernel.start();
+  const base = `http://127.0.0.1:${mb.port}`;
+  const auth = { "Content-Type": "application/json", Authorization: "Bearer tk" };
+  try {
+    const noAuthCaps = await fetch(`${base}/matrixbot/v1/capabilities`);
+    assert.equal(noAuthCaps.status, 401);
+    const capsRes = await fetch(`${base}/matrixbot/v1/capabilities`, { headers: { Authorization: "Bearer tk" } });
+    assert.equal(capsRes.status, 200);
+    const caps = await capsRes.json();
+    assert.equal(caps.protocol, "matrixbot");
+    assert.equal(caps.features.systemPrompt, true);
+
+    const sse = await openSse(`${base}/matrixbot/v1/events?channelId=room-sys`, { Authorization: "Bearer tk" });
+    try {
+      await sse.ready;
+      const post1 = await fetch(`${base}/matrixbot/v1/messages`, {
+        method: "POST",
+        headers: auth,
+        body: JSON.stringify({ channelId: "room-sys", text: "第一轮", systemPrompt: "人设A：只用暗号回答" }),
+      });
+      assert.equal(post1.status, 202);
+      let events = await sse.waitFor((list) => list.filter((e) => e.type === "turn.finished").length >= 1);
+      const firstTurn = events.find((e) => e.type === "turn.finished");
+      assert.equal(firstTurn.payload.status, "done");
+      assert.equal(firstTurn.payload.usage.totalTokens, 0);
+
+      const post2 = await fetch(`${base}/matrixbot/v1/messages`, {
+        method: "POST",
+        headers: auth,
+        body: JSON.stringify({ channelId: "room-sys", text: "第二轮" }),
+      });
+      assert.equal(post2.status, 202);
+      events = await sse.waitFor((list) => list.filter((e) => e.type === "turn.finished").length >= 2);
+      assert.match(systemSnapshots[0]!, /人设A：只用暗号回答/);
+      assert.doesNotMatch(systemSnapshots[1]!, /人设A：只用暗号回答/);
+    } finally {
+      await sse.close();
+    }
   } finally {
     await kernel.stop();
   }

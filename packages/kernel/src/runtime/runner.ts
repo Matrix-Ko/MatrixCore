@@ -39,6 +39,8 @@ export interface TurnRunInput {
   session: Session;
   agentId: string;
   channel?: Channel;
+  /** 本轮入站请求自带的系统提示，拼在 PromptPort 段落之后，不写入会话历史 */
+  systemPrompt?: string;
   signal?: AbortSignal;
   onDelta?: (delta: string) => void;
   onToolStart?: (call: ToolCall) => void;
@@ -95,6 +97,9 @@ export class TurnRunner {
       promptSegments = await this.#buildPrompt({ sessionId: session.id, agentId, channel });
     } catch (err) {
       throw new Error(`prompt build failed: ${errorText(err)}`);
+    }
+    if (input.systemPrompt?.trim()) {
+      promptSegments = [...promptSegments, { id: "request.systemPrompt", text: input.systemPrompt.trim() }];
     }
 
     let history = session.messages;

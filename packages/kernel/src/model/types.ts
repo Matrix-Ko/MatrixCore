@@ -67,6 +67,8 @@ export interface InboundMessagePayload {
   text: string;
   messageId?: string;
   meta?: Record<string, unknown>;
+  /** 本轮附带的系统提示（由协议适配器从入站请求带入，运行时单独拼进模型上下文） */
+  systemPrompt?: string;
 }
 
 export interface OutboundMessagePayload {

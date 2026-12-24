@@ -28,6 +28,8 @@ interface SseClient {
  * 通用 HTTP 协议适配器（MatrixBot 桥接协议）：
  *   POST {basePath}/messages        入站消息，返回 202
  *   GET  {basePath}/events?channelId=  SSE 订阅出站增量/最终消息
+ *   GET  {basePath}/capabilities    鉴权探测与协议能力清单
+ *   POST {basePath}/cancel          取消通道当前在途回合
  *   GET  /health                    健康检查
  */
 export class HttpAdapter implements ProtocolAdapter {
@@ -115,6 +117,13 @@ export class HttpAdapter implements ProtocolAdapter {
     if (req.method === "POST" && path === `${this.#basePath}/cancel`) {
       return this.#handleCancel(req, res);
     }
+    if (req.method === "GET" && path === `${this.#basePath}/capabilities`) {
+      return sendJson(res, 200, {
+        protocol: this.name,
+        basePath: this.#basePath,
+        features: { messages: true, events: true, cancel: true, systemPrompt: true },
+      });
+    }
     return sendJson(res, 404, { error: "not_found" });
   }
 
@@ -155,6 +164,7 @@ export class HttpAdapter implements ProtocolAdapter {
     }
     const payload: Record<string, unknown> = { text };
     if (typeof body.messageId === "string") payload.messageId = body.messageId;
+    if (typeof body.systemPrompt === "string" && body.systemPrompt.trim()) payload.systemPrompt = body.systemPrompt;
     if (body.meta && typeof body.meta === "object") payload.meta = body.meta;
     this.#ctx?.emit("inbound.message", payload, {
       channel: { protocol: this.name, channelId },
@@ -187,7 +197,8 @@ export class HttpAdapter implements ProtocolAdapter {
       event.type !== "outbound.delta" &&
       event.type !== "outbound.message" &&
       event.type !== "tool.started" &&
-      event.type !== "tool.finished"
+      event.type !== "tool.finished" &&
+      event.type !== "turn.finished"
     ) return;
     if (event.channel?.protocol !== this.name) return;
     const channelId = event.channel.channelId;
