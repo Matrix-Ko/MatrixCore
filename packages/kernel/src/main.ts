@@ -22,6 +22,7 @@ interface CliArgs {
 const DEFAULT_ADAPTER = new URL("../../protocol-adapters/cli/src/adapter.ts", import.meta.url).href;
 const DEFAULT_MODEL_MODULE = new URL("../../external/providers/openai-compatible/src/provider.ts", import.meta.url).href;
 const DEFAULT_CAPABILITY_MODULE = new URL("../../external/capabilities/http-client/src/client.ts", import.meta.url).href;
+const DEFAULT_LOCAL_TOOLS_MODULE = new URL("../../external/capabilities/local-tools/src/port.ts", import.meta.url).href;
 const DEFAULT_SUMMARIZER_MODULE = new URL("../../external/context/summarizer/src/summarizer.ts", import.meta.url).href;
 
 function parseArgs(argv: string[]): CliArgs {
@@ -73,6 +74,20 @@ async function loadCapabilities(): Promise<{ prompt?: PromptPort; tool?: ToolPor
   return mod.createPromptAndToolPort(process.env);
 }
 
+async function loadLocalTools(model?: ModelPort, modelName?: string): Promise<ToolPort | undefined> {
+  const flag = (process.env.MATRIXCORE_LOCAL_TOOLS ?? "").toLowerCase();
+  if (!["1", "true", "on", "yes"].includes(flag)) return undefined;
+  const mod = await import(DEFAULT_LOCAL_TOOLS_MODULE);
+  return mod.createLocalToolPort(process.env, { model, modelName });
+}
+
+async function composeTools(local?: ToolPort, remote?: ToolPort): Promise<ToolPort | undefined> {
+  if (!local) return remote;
+  if (!remote) return local;
+  const mod = await import(DEFAULT_LOCAL_TOOLS_MODULE);
+  return mod.composeToolPorts(local, remote);
+}
+
 async function loadContextPort(model?: ModelPort): Promise<ContextPort | undefined> {
   const mode = (process.env.MATRIXCORE_CONTEXT_SUMMARY ?? "extractive").toLowerCase();
   if (mode === "off" || mode === "none" || mode === "0" || mode === "false") return undefined;
@@ -85,7 +100,9 @@ async function main(): Promise<void> {
   const logger = new Logger(args.logLevel);
   const store = args.dbPath ? new SqliteStore(args.dbPath) : undefined;
   const { model, modelName } = await loadModelPort(args.modelModule);
-  const { prompt, tool } = await loadCapabilities();
+  const { prompt, tool: gatewayTool } = await loadCapabilities();
+  const localTool = await loadLocalTools(model, modelName);
+  const tool = await composeTools(localTool, gatewayTool);
   const context = await loadContextPort(model);
   const limits = resolveLimits(limitsFromEnv(process.env));
   const policy = policyFromEnv(process.env);
@@ -131,6 +148,8 @@ async function main(): Promise<void> {
     agentId: args.agentId,
     adapters: kernel.health().adapters,
     modelMode: !!model,
+    localTools: !!localTool,
+    gatewayTools: !!gatewayTool,
     policy: policy ? "enabled" : "disabled",
     contextSummary: context ? (process.env.MATRIXCORE_CONTEXT_SUMMARY ?? "extractive") : "off",
     store: args.dbPath ?? "memory",

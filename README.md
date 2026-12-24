@@ -13,7 +13,8 @@ MatrixBot 的专用 Agent 内核：独立进程运行的微内核。内核只保
 - M4 稳定与交付：完成。SQLite 持久化与版本化迁移、工具异常兜底、最大迭代保护、超时/取消、HTTP 限流与鉴权、健康检查、部署脚本。
 - 效率与 Harness 边界：完成。解析并累计 token usage（`turn.finished` 与会话 meta）、上下文按历史条数与 token 预算裁剪、工具并行执行与单次超时、PolicyPort 策略闸门（fail-closed）、重复工具调用拦截、模型可重试错误退避重试、输入/输出/排队/退出超时边界、HTTP 取消接口。
 - M6 扩展能力：完成。工具开始/结束进度事件（`tool.started` / `tool.finished`，HTTP SSE 透传）、上下文摘要压缩中间件（extractive / llm 可配，失败回退内置裁剪）、外部能力网关参考实现（`/prompt`、`/tools`、`/tools/execute` + 演示工具）。
-- 测试：35 项 `node:test` 全部通过；已用 Matrix Token API 真实模型做过流式冒烟测试，并通过参考能力网关完成真实模型调用工具（`add(2,3)=5`）的端到端验证。
+- M7 本地 Agent 工具：完成。内核外 `local-tools` 包接入 OpenCode 同类工具（read / write / edit / patch / shell / bash / glob / grep / webfetch / websearch / todowrite / skill / subagent），`MATRIXCORE_LOCAL_TOOLS=1` 开启，可与能力网关组合按工具名路由。
+- 测试：49 项 `node:test` 全部通过；已用 Matrix Token API 真实模型做过流式冒烟测试，并通过参考能力网关与本地工具完成真实模型调用工具的端到端验证。
 
 ## 快速开始
 
@@ -49,6 +50,7 @@ packages/kernel/src/
 packages/external/
   providers/openai-compatible/  OpenAI 兼容流式 ModelPort（无 SDK 依赖）
   capabilities/http-client/     外部能力网关 HTTP 客户端（PromptPort + ToolPort）
+  capabilities/local-tools/     本地 Agent 工具包（OpenCode 同类文件/命令/搜索/子 Agent 工具）
   capabilities/reference-gateway/ 外部能力网关参考实现（演示 skill 工具，可独立启动）
   context/summarizer/           长会话摘要压缩中间件（extractive / llm）
 packages/protocol-adapters/

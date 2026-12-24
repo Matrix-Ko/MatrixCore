@@ -32,6 +32,20 @@ MATRIXCORE_CAPABILITY_TOKEN=<可选 Bearer>
 MATRIXCORE_CAPABILITY_TIMEOUT_MS=30000
 ```
 
+本地 Agent 工具（内核外的 `packages/external/capabilities/local-tools`，复刻 OpenCode 本地工具，按需开启；与外部能力网关同时配置时按工具名自动组合路由）：
+
+```
+MATRIXCORE_LOCAL_TOOLS=1                 # 1/on/true 开启，默认关闭
+MATRIXCORE_TOOLS_WORKDIR=/home/user  # 工具默认工作目录，默认进程 cwd
+MATRIXCORE_TOOLS_MAX_OUTPUT_CHARS=16000
+MATRIXCORE_TOOLS_SHELL_TIMEOUT_MS=120000
+MATRIXCORE_TOOLS_WEB_TIMEOUT_MS=30000
+MATRIXCORE_SKILL_DIRS=/path/a:/path/b    # skill 工具扫描目录，默认 ~/.matrixbot/data/skills 等
+MATRIXCORE_WEBSEARCH_ENDPOINT=https://www.bing.com/search?format=rss&count=8&q={query}
+```
+
+内置本地工具：`read`、`write`、`edit`、`patch`、`shell`/`bash`、`glob`、`grep`、`webfetch`、`websearch`（Bing RSS）、`todowrite`（按会话保存在内存）、`skill`（读取本地 SKILL.md）、`subagent`（同步子 Agent，不能再派生）。需要审批或白名单时用 `MATRIXCORE_TOOL_ALLOWLIST` / `MATRIXCORE_TOOL_DENYLIST` 约束。
+
 能力网关约定：
 
 - `GET /prompt?agentId=&sessionId=&protocol=` → `{"segments":[{"id","text","dynamic?","priority?"}]}`
