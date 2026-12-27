@@ -108,6 +108,25 @@ test("OpenAI 兼容 Provider 把 HTTP 错误转成 error 事件", async () => {
   assert.match((events[0] as any).error.message, /401/);
 });
 
+test("OpenAI 兼容 Provider 在 fetch 失败时保留底层原因", async () => {
+  const cause = Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:8788"), { code: "ECONNREFUSED" });
+  const fetchErr = new TypeError("fetch failed");
+  (fetchErr as any).cause = cause;
+  const port = new OpenAICompatibleModelPort({
+    baseUrl: "http://127.0.0.1:8788/v1",
+    model: "m",
+    fetchImpl: async () => {
+      throw fetchErr;
+    },
+  });
+  const events: ModelEvent[] = [];
+  for await (const e of port.chat({ messages: [{ role: "user", content: "hi" }] })) events.push(e);
+  assert.equal(events.length, 1);
+  assert.equal(events[0].type, "error");
+  assert.match((events[0] as any).error.message, /fetch failed: connect ECONNREFUSED 127\.0\.0\.1:8788/);
+  assert.equal((events[0] as any).error.retryable, true);
+});
+
 test("模型把 DSML 工具调用写进 content 时被拦截，不原样透传", async () => {
   const b = "\uFF5C";
   const o = "<" + b + "DSML" + b;

@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## 2026-12-27 · 模型网关连接失败原因透出与重试窗口放宽
+
+- 修复模型网关短暂不可用时界面只显示 `运行出错：fetch failed` 的问题：OpenAI 兼容 Provider 的 `normalizeError` 现在会把 `fetch` 的底层 `cause`（如 `connect ECONNREFUSED 127.0.0.1:8788`，兼容 AggregateError 多错误与 cause 链）拼进错误消息，`turn failed` 日志和发回 MatrixBot 的报错都能看到具体原因。
+- 默认模型重试从 2 次 / 250ms 放宽到 4 次 / 1000ms（指数退避 1s、2s、4s、8s，共约 15 秒），覆盖网关重启的短暂空窗；仍仅在尚未输出正文时重试。文档同步更新。
+- 新增 1 项回归测试（测试总数 74，全部通过）。
+
 ## 2026-12-27 · 思考过程透传、空回复失败处理与工具信息补全
 
 - 修复模型思考内容在 MatrixBot 侧完全不可见的问题：OpenAI 兼容 Provider 解析流式 `delta.reasoning_content` / `delta.reasoning` 与非流式 `message.reasoning_content` / `reasoning`，发出 `reasoning_delta` 事件；Runner 累计本轮思考并通过 `onReasoning` 回调传出，同时记录每次模型调用返回的 `done.stopReason`；Kernel 新增 `outbound.reasoning` 事件与 `onReasoning` 回调，`outbound.message` 带本轮累计 `reasoning`，`turn.finished` 与 `turn finished` 日志带 `stopReason`；HTTP 适配器白名单同步放行 `outbound.reasoning`。

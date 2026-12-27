@@ -74,8 +74,8 @@ export const DEFAULT_LIMITS: HarnessLimits = {
   maxContextOverflowRetries: 3,
   maxQueueDepth: 16,
   shutdownTimeoutMs: 15_000,
-  maxModelRetries: 2,
-  modelRetryDelayMs: 250,
+  maxModelRetries: 4,
+  modelRetryDelayMs: 1000,
 };
 
 const ZERO_ALLOWED = new Set<keyof HarnessLimits>([

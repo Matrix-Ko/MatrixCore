@@ -438,8 +438,37 @@ function normalizeError(err: unknown, requestSignal?: AbortSignal): Error {
     timeout.retryable = true;
     return timeout;
   }
+  const cause = describeFetchCause(out);
+  if (cause && !out.message.includes(cause)) out.message = `${out.message}: ${cause}`;
   if (out.retryable === undefined) out.retryable = true;
   return out;
+}
+
+/** fetch 的 TypeError 只带一句 "fetch failed"，把底层原因（ECONNREFUSED/超时/域名解析等）拼进错误消息。 */
+function describeFetchCause(err: Error): string | undefined {
+  const seen = new Set<unknown>();
+  const parts: string[] = [];
+  const visit = (value: unknown, depth: number) => {
+    if (!value || depth > 4 || seen.has(value) || parts.length >= 4) return;
+    seen.add(value);
+    if (typeof value === "object" && Array.isArray((value as any).errors)) {
+      for (const item of (value as any).errors) visit(item, depth + 1);
+      return;
+    }
+    const raw = value instanceof Error
+      ? value.message
+      : typeof (value as any)?.message === "string"
+        ? (value as any).message
+        : String(value);
+    const code = typeof (value as any)?.code === "string" ? (value as any).code : "";
+    const text = raw && raw !== code
+      ? (code && !raw.includes(code) ? `${code} ${raw}` : raw)
+      : code;
+    if (text && !parts.includes(text)) parts.push(text);
+    if ((value as any)?.cause) visit((value as any).cause, depth + 1);
+  };
+  visit((err as any).cause, 0);
+  return parts.length ? parts.join("; ") : undefined;
 }
 
 export function createModelPort(env: NodeJS.ProcessEnv = process.env): OpenAICompatibleModelPort {
