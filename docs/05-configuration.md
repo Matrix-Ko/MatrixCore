@@ -42,6 +42,7 @@ node packages/kernel/src/main.ts limits path
 - 参数文件默认 `~/.config/matrixcore/limits.json`（权限 600），可用 `--limits-file <路径>` 或 `MATRIXCORE_LIMITS_FILE` 指定。
 - 优先级：内置默认值 < 参数文件 < `MATRIXCORE_LIMITS` JSON < 单项 `MATRIXCORE_*` 环境变量；环境变量覆盖时 `limits show` 会标注 `[env]`，`set` 也会提示。
 - 持久化文件只写参数，不包含密钥；`--limits-file` 也方便上层工具为不同实例生成独立配置。
+- `limits show/get/set` 会同时读取 `~/.config/matrixcore/env` 中的 `MATRIXCORE_*` 限制项（可用 `MATRIXCORE_ENV_FILE` 指定其他文件），显示与 `matrixcore.service` 实际生效值一致；不会读取或输出密钥等其他变量。
 
 ## 环境变量
 

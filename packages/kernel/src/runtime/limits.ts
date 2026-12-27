@@ -170,6 +170,37 @@ export function defaultLimitsFile(env: NodeJS.ProcessEnv = process.env): string 
   return explicit && explicit.trim() ? resolve(explicit.trim()) : join(homedir(), ".config", "matrixcore", "limits.json");
 }
 
+/** 读取 systemd 风格 env 文件中的 MATRIXCORE_* 键（不读取、不输出密钥等其他变量）。 */
+export function readLimitsEnvFile(path: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!existsSync(path)) return out;
+  let text = "";
+  try {
+    text = readFileSync(path, "utf8");
+  } catch {
+    return out;
+  }
+  for (const rawLine of text.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith("#")) continue;
+    const match = line.match(/^(?:export\s+)?(MATRIXCORE_[A-Z0-9_]+)\s*=\s*(.*)$/);
+    if (!match) continue;
+    let value = match[2].trim();
+    if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) {
+      value = value.slice(1, -1);
+    }
+    out[match[1]] = value;
+  }
+  return out;
+}
+
+/** 合并 ~/.config/matrixcore/env 中的 MATRIXCORE_* 与当前进程环境（进程环境优先），供 CLI 显示服务实际生效参数。 */
+export function limitsEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  const explicit = env.MATRIXCORE_ENV_FILE?.trim();
+  const envFile = explicit || join(homedir(), ".config", "matrixcore", "env");
+  return { ...readLimitsEnvFile(envFile), ...env };
+}
+
 /** 读取持久化参数文件；文件不存在返回空对象，内容非法时抛错。 */
 export function readLimitsFile(path: string): Partial<HarnessLimits> {
   if (!existsSync(path)) return {};

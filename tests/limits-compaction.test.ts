@@ -269,7 +269,12 @@ test("limits 解析：按模型窗口推算输入预算并约束压缩与收尾�
 test("CLI limits 命令：set/get/show/unset/reset 与来源优先级", () => {
   const dir = mkdtempSync(join(tmpdir(), "matrixcore-limits-"));
   const file = join(dir, "limits.json");
-  const env = { PATH: process.env.PATH, HOME: process.env.HOME, MATRIXCORE_LIMITS_FILE: file };
+  const env = {
+    PATH: process.env.PATH,
+    HOME: dir,
+    MATRIXCORE_LIMITS_FILE: file,
+    MATRIXCORE_ENV_FILE: join(dir, "no-such-env"),
+  };
   const run = (...args: string[]) => spawnSync(process.execPath, ["packages/kernel/src/main.ts", "limits", ...args], {
     cwd: root,
     encoding: "utf8",
@@ -322,6 +327,20 @@ test("CLI limits 命令：set/get/show/unset/reset 与来源优先级", () => {
   const reset = run("reset", "--yes");
   assert.equal(reset.status, 0);
   assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), {});
+
+  // 与 systemd EnvironmentFile 一致：CLI 能读到 env 文件里的 MATRIXCORE_* 限制项，进程环境优先
+  const envFile = join(dir, "service.env");
+  spawnSync(process.execPath, ["-e", `require("node:fs").writeFileSync(${JSON.stringify(envFile)}, "MATRIXCORE_MAX_INPUT_TOKENS=95000\\nMATRIXCORE_MODEL_API_KEY=do-not-print\\n")`]);
+  const fromEnvFile = spawnSync(process.execPath, ["packages/kernel/src/main.ts", "limits", "show", "--json"], {
+    cwd: root,
+    encoding: "utf8",
+    env: { ...env, MATRIXCORE_ENV_FILE: envFile },
+  });
+  assert.equal(fromEnvFile.status, 0, fromEnvFile.stderr);
+  const parsedEnvFile = JSON.parse(fromEnvFile.stdout);
+  assert.equal(parsedEnvFile.values.maxInputTokens, 95_000);
+  assert.equal(parsedEnvFile.sources.maxInputTokens, "env");
+  assert.equal(fromEnvFile.stdout.includes("do-not-print"), false);
 
   rmSync(dir, { recursive: true, force: true });
 });

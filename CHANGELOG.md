@@ -9,6 +9,7 @@
   - 单个工具结果超过 `maxToolResultChars` 时完整输出落盘到 `~/.matrixcore/tool-outputs`（可用 `MATRIXCORE_TOOL_OUTPUT_DIR` 指定），回写模型只保留首尾摘要与完整文件路径。
   - 新增无进展检测（`maxNoProgressIterations`，`read` 按路径归一化以拦截换 offset/limit 的变体重读）与软超时收尾（`wrapUpReserveMs`，默认 60s，提前停止工具调用并用剩余时间让模型收尾，替代直接报 `turn timeout`）。
 - `main.ts` 新增 `limits` CLI 子命令，支持查看/修改 Agent 参数并持久化到 `~/.config/matrixcore/limits.json`（可用 `--limits-file` 或 `MATRIXCORE_LIMITS_FILE` 指定）：`show`、`list`、`get`、`set`、`unset`、`reset --yes`、`path`，支持 `--json` 供上层工具解析；优先级为默认值 < 参数文件 < `MATRIXCORE_LIMITS` JSON < 单项 `MATRIXCORE_*` 环境变量。启动日志补充生效的上下文预算、压缩与超时参数。
+- `limits` CLI 同时读取 `~/.config/matrixcore/env` 里的 `MATRIXCORE_*` 限制项（不读取或输出密钥），与服务实际生效值保持一致。
 - 更新 `docs/05-configuration.md`，新增 7 项回归测试（测试总数 69，全部通过）。
 
 ## 2026-12-27 · 单回合工具结果超预算时逐级截断

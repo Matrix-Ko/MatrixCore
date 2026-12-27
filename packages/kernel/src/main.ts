@@ -7,6 +7,7 @@ import {
   DEFAULT_LIMITS,
   LIMIT_ENV_KEYS,
   defaultLimitsFile,
+  limitsEnv,
   loadEffectiveLimits,
   parseLimitValue,
   readLimitsFile,
@@ -163,7 +164,8 @@ async function runLimitsCli(argv: string[]): Promise<number | undefined> {
     } else positional.push(arg);
   }
   const sub = help ? "help" : (positional.shift() ?? "show");
-  const env: NodeJS.ProcessEnv = limitsFile ? { ...process.env, MATRIXCORE_LIMITS_FILE: limitsFile } : process.env;
+  const env: NodeJS.ProcessEnv = limitsEnv(process.env);
+  if (limitsFile) env.MATRIXCORE_LIMITS_FILE = limitsFile;
   const filePath = defaultLimitsFile(env);
 
   if (sub === "help") {
