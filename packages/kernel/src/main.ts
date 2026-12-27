@@ -406,6 +406,8 @@ async function main(): Promise<void> {
       contextWindowTokens: limits.contextWindowTokens,
       compactThresholdPercent: limits.compactThresholdPercent,
       compactKeepTokens: limits.compactKeepTokens,
+      maxOutputTokens: limits.maxOutputTokens,
+      maxOutputContinuations: limits.maxOutputContinuations,
       turnTimeoutMs: limits.turnTimeoutMs,
       wrapUpReserveMs: limits.wrapUpReserveMs,
     },
