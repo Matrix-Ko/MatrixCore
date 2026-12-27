@@ -98,8 +98,8 @@ MATRIXCORE_MATRIXBOT_TOKEN=<可选>
 Harness 边界（全部有默认值，可按需覆盖；`MATRIXCORE_LIMITS` 可传 JSON 批量覆盖）：
 
 ```
-MATRIXCORE_MAX_ITERATIONS=16
-MATRIXCORE_MAX_TOOL_CALLS=32
+MATRIXCORE_MAX_ITERATIONS=64
+MATRIXCORE_MAX_TOOL_CALLS=128
 MATRIXCORE_MAX_TOOL_CALLS_PER_ROUND=8
 MATRIXCORE_MAX_TOOL_PARALLEL=4
 MATRIXCORE_TOOL_TIMEOUT_MS=60000
@@ -109,7 +109,7 @@ MATRIXCORE_MAX_INPUT_CHARS=32000
 MATRIXCORE_MAX_INPUT_TOKENS=60000
 MATRIXCORE_MAX_OUTPUT_TOKENS=4096
 MATRIXCORE_MAX_OUTPUT_CHARS=64000
-MATRIXCORE_TURN_TIMEOUT_MS=180000
+MATRIXCORE_TURN_TIMEOUT_MS=600000
 MATRIXCORE_MAX_HISTORY_MESSAGES=48
 MATRIXCORE_MAX_QUEUE_DEPTH=16
 MATRIXCORE_SHUTDOWN_TIMEOUT_MS=15000
@@ -128,6 +128,8 @@ MATRIXCORE_TOOL_DENYLIST=danger.tool
 
 - 模型请求自动带 `stream_options.include_usage`，解析 `usage` 后写入 `turn.finished` 事件的 `usage`、会话 `meta.usage`（累计 prompt/completion/total/cached/reasoning token 与轮数），并输出到 `turn finished` 结构化日志。
 - 历史超过 `MATRIXCORE_MAX_HISTORY_MESSAGES` 时按用户回合整组丢弃最早历史，并追加省略说明；单次请求估算输入 token 超过 `MATRIXCORE_MAX_INPUT_TOKENS` 时先裁历史，仍超限则中止回合。
+- 达到 `MATRIXCORE_MAX_ITERATIONS` 时不再直接报错：追加一次不提供工具的收尾模型调用，让模型基于已完成步骤给出结论（或说明还差什么）；收尾调用失败时返回兜底说明。
+- 回合因超时、取消或模型报错而失败时，本轮已产生的助手消息与工具结果仍写入会话历史，下一轮可见。
 - 模型错误仅在「尚未输出任何文本」且错误可重试（429/5xx/超时/网络）时指数退避重试，已流式输出的响应不会重试以免重复内容。
 - 单回合内同一工具调用（名称+参数）超过 `MATRIXCORE_MAX_REPEATED_TOOL_CALLS` 次会被直接拦截为错误结果。
 

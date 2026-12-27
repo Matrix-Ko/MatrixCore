@@ -81,14 +81,22 @@ export class TurnRunner {
     const timeoutSignal = AbortSignal.timeout(limits.turnTimeoutMs);
     const turnSignal = signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
 
+    // 失败/取消时把已经产生的消息附在错误上，交给内核落库，避免本轮做过的步骤全部丢失。
+    const attachPartial = (err: unknown): never => {
+      if (err && typeof err === "object") {
+        (err as Error & { partialMessages?: Message[] }).partialMessages = produced;
+      }
+      throw err;
+    };
+
     const checkTurn = () => {
       if (signal?.aborted) {
         const err = new Error("turn aborted");
         err.name = "AbortError";
-        throw err;
+        attachPartial(err);
       }
       if (timeoutSignal.aborted) {
-        throw new Error(`turn timeout after ${limits.turnTimeoutMs}ms`);
+        attachPartial(new Error(`turn timeout after ${limits.turnTimeoutMs}ms`));
       }
     };
 
@@ -162,20 +170,25 @@ export class TurnRunner {
       messages = fitMessagesToBudget(messages, toolsTokens, limits.maxInputTokens);
       const inputTokens = estimateMessagesTokens(messages) + toolsTokens;
       if (inputTokens > limits.maxInputTokens) {
-        throw new Error(`input token budget exceeded (estimated ${inputTokens} > ${limits.maxInputTokens})`);
+        attachPartial(new Error(`input token budget exceeded (estimated ${inputTokens} > ${limits.maxInputTokens})`));
       }
       this.#hooks.beforeModel?.(messages);
 
-      const result = await this.#callModel({
-        messages,
-        tools,
-        limits,
-        turnSignal,
-        timeoutSignal,
-        signal,
-        checkTurn,
-        onDelta,
-      });
+      let result: { text: string; toolCalls: ToolCall[]; usage?: TokenUsage };
+      try {
+        result = await this.#callModel({
+          messages,
+          tools,
+          limits,
+          turnSignal,
+          timeoutSignal,
+          signal,
+          checkTurn,
+          onDelta,
+        });
+      } catch (err) {
+        attachPartial(err);
+      }
       if (result.usage) addUsage(usage, result.usage);
 
       const text = result.text;
@@ -205,7 +218,6 @@ export class TurnRunner {
         content: assistantParts,
         createdAt: Date.now(),
       };
-      produced.push(assistant);
       messages.push({ role: "assistant", content: text, toolCalls });
 
       // 重复调用与配额预判，保证顺序确定
@@ -250,6 +262,8 @@ export class TurnRunner {
       });
       totalToolCalls += toolCalls.length;
       checkTurn();
+      // 工具全部执行完再写入 produced，避免失败时留下没有对应 tool_result 的 assistant tool_call
+      produced.push(assistant);
 
       for (let i = 0; i < toolCalls.length; i++) {
         const call = toolCalls[i];
@@ -279,7 +293,44 @@ export class TurnRunner {
       }
     }
 
-    throw new Error(`turn exceeded max iterations (${limits.maxIterations})`);
+    // 达到模型调用轮数上限：不再提供工具，追加一次收尾请求让模型基于已有进展给出结论，
+    // 避免直接抛错把整轮已执行的步骤和上下文全部丢掉。
+    const fallbackText = `已达到单回合最大模型调用次数（${limits.maxIterations}），本轮已停止继续调用工具；已执行的步骤已保留。`;
+    let wrapText = "";
+    let iterations = limits.maxIterations;
+    try {
+      messages.push({
+        role: "system",
+        content: `已达到单回合最大模型调用次数（${limits.maxIterations}）。不要再调用工具，请基于已完成的步骤直接给出结论；如果任务未完成，说明已经完成什么、还差什么。`,
+      });
+      const wrap = await this.#callModel({
+        messages,
+        tools: [],
+        limits,
+        turnSignal,
+        timeoutSignal,
+        signal,
+        checkTurn,
+        onDelta,
+      });
+      if (wrap.usage) addUsage(usage, wrap.usage);
+      wrapText = wrap.text.trim() || fallbackText;
+      iterations = limits.maxIterations + 1;
+    } catch (err) {
+      if (signal?.aborted || timeoutSignal.aborted) attachPartial(err);
+      const reason = errorText(err);
+      this.#opts.logger?.warn("wrap-up after max iterations failed", { sessionId: session.id, error: reason });
+      wrapText = `${fallbackText}（收尾总结失败：${reason}）`;
+    }
+    const finalAssistant: Message = {
+      id: newId("msg"),
+      sessionId: session.id,
+      role: "assistant",
+      content: [{ type: "text", text: wrapText }],
+      createdAt: Date.now(),
+    };
+    produced.push(finalAssistant);
+    return { text: wrapText, messages: produced, usage, iterations, omittedHistoryMessages };
   }
 
   async #callModel(input: {

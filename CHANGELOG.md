@@ -1,5 +1,12 @@
 # CHANGELOG
 
+## 2026-12-27 · 放宽迭代上限并保留失败现场
+
+- 默认 `maxIterations` 由 16 提到 64，`maxToolCalls` 由 32 提到 128，`turnTimeoutMs` 由 180 秒提到 600 秒；`MATRIXCORE_MAX_ITERATIONS` / `MATRIXCORE_MAX_TOOL_CALLS` / `MATRIXCORE_TURN_TIMEOUT_MS` 仍可覆盖。
+- 达到 `maxIterations` 时不再直接抛 `turn exceeded max iterations` 丢弃整轮：追加一次不带工具的收尾模型调用，让模型基于已有步骤给出结论或说明未完成部分；收尾调用失败或没有正文时返回兜底说明，已执行步骤照常落库。
+- 回合因超时、取消或模型报错失败时，把已产生的助手消息与工具结果写入会话历史（工具结果改为在工具全部执行完后落盘，避免留下没有对应结果的 tool_call）。
+- 新增 3 项回归测试（测试总数 61）。
+
 ## 2026-12-24 · 功能测试与 Bug 修复
 
 - `read`：修正 `offset` 越界时错误返回最后一行的问题；文件末尾换行不再被当成额外空行；空文件明确提示。

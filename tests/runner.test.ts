@@ -125,7 +125,40 @@ test("工具执行异常转成错误结果，不崩回合", async () => {
   await kernel.stop();
 });
 
-test("超过最大迭代次数时报错并回错误消息", async () => {
+test("达到最大迭代次数时追加无工具收尾总结，不再直接报错", async () => {
+  const requests: ModelRequest[] = [];
+  const model: ModelPort = {
+    async *chat(req) {
+      requests.push(structuredClone(req));
+      if (req.tools?.length) {
+        yield { type: "tool_call", call: { id: `c${requests.length}`, name: "step", arguments: { n: requests.length } } };
+        yield { type: "done" };
+      } else {
+        yield { type: "text_delta", delta: "做到第 2 步，先给结论" };
+        yield { type: "done" };
+      }
+    },
+  };
+  const tool: ToolPort = {
+    listTools: () => [{ name: "step", description: "一步", parameters: { type: "object", properties: {} } }],
+    execute: (c) => ({ callId: c.id, name: c.name, output: "ok" }),
+  };
+  const kernel = new Kernel({ logger: silent(), model, tool, maxIterations: 2 });
+  const adapter = new CollectAdapter();
+  await kernel.use(adapter);
+  await kernel.start();
+  adapter.send("多步");
+  await tick(60);
+  assert.equal(requests.length, 3);
+  assert.equal(requests[2].tools, undefined);
+  assert.equal(adapter.messages().at(-1), "做到第 2 步，先给结论");
+  const session = kernel.sessions.list()[0];
+  assert.equal(session.messages.filter((m) => m.role === "tool").length, 2);
+  assert.equal(session.messages.at(-1)?.role, "assistant");
+  await kernel.stop();
+});
+
+test("收尾总结也没正文时给出兜底说明并保留已执行步骤", async () => {
   const loop: ModelEvent[] = [
     { type: "tool_call", call: { id: "c1", name: "again", arguments: {} } },
     { type: "done" },
@@ -139,8 +172,40 @@ test("超过最大迭代次数时报错并回错误消息", async () => {
   await kernel.use(adapter);
   await kernel.start();
   adapter.send("循环");
-  await tick();
-  assert.match(adapter.messages().at(-1)!, /max iterations/);
+  await tick(60);
+  assert.match(adapter.messages().at(-1)!, /最大模型调用次数/);
+  assert.equal(kernel.sessions.list()[0].messages.filter((m) => m.role === "tool").length, 2);
+  await kernel.stop();
+});
+
+test("回合失败时保留已经产生的助手与工具消息", async () => {
+  const requests: ModelRequest[] = [];
+  const model: ModelPort = {
+    async *chat(req) {
+      requests.push(structuredClone(req));
+      if (requests.length === 1) {
+        yield { type: "text_delta", delta: "我查一下" };
+        yield { type: "tool_call", call: { id: "c1", name: "lookup", arguments: {} } };
+        yield { type: "done" };
+      } else {
+        const err = Object.assign(new Error("上游失败"), { retryable: false });
+        yield { type: "error", error: err };
+      }
+    },
+  };
+  const tool: ToolPort = {
+    listTools: () => [{ name: "lookup", description: "查询", parameters: { type: "object", properties: {} } }],
+    execute: (c) => ({ callId: c.id, name: c.name, output: "ok" }),
+  };
+  const kernel = new Kernel({ logger: silent(), model, tool });
+  const adapter = new CollectAdapter();
+  await kernel.use(adapter);
+  await kernel.start();
+  adapter.send("查");
+  await tick(60);
+  assert.match(adapter.messages().at(-1)!, /运行出错/);
+  const roles = kernel.sessions.list()[0].messages.map((m) => m.role);
+  assert.deepEqual(roles, ["user", "assistant", "tool"]);
   await kernel.stop();
 });
 

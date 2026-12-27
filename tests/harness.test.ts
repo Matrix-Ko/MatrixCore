@@ -335,7 +335,7 @@ test("队列边界与重复工具调用拦截", async () => {
   assert.equal(executed, 2);
   const lastTool = model.requests.at(-1)!.messages.filter((m) => m.role === "tool").at(-1)!;
   assert.match(lastTool.content, /重复工具调用已拦截/);
-  assert.match(adapter2.messages().at(-1)!, /max iterations/);
+  assert.match(adapter2.messages().at(-1)!, /最大模型调用次数/);
   await kernel2.stop();
 });
 

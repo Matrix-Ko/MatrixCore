@@ -332,6 +332,11 @@ export class Kernel {
     } catch (err) {
       const aborted = (err as Error)?.name === "AbortError" || controller.signal.aborted;
       const status = aborted ? "cancelled" : "failed";
+      // 失败/取消时保留本轮已经产生的助手消息与工具结果，下一轮仍能看到做过什么
+      const partial = (err as Error & { partialMessages?: Message[] })?.partialMessages;
+      if (Array.isArray(partial) && partial.length > 0) {
+        for (const message of partial) this.sessions.appendMessage(session, message);
+      }
       this.log.error("turn failed", { sessionId: session.id, turnId, status, error: String(err) });
       if (!aborted) {
         await this.bus.emit({
