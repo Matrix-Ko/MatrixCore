@@ -314,12 +314,17 @@ export class TurnRunner {
 
       let result: { text: string; toolCalls: ToolCall[]; usage?: TokenUsage; reasoning: string; stopReason?: string } | undefined;
       let emptyFinalRetries = 0;
+      let continuations = 0;
+      let outputTokens = limits.maxOutputTokens;
+      let carriedText = "";
+      let carriedReasoning = "";
       while (true) {
         try {
           result = await this.#callModel({
             messages,
             tools,
             limits,
+            maxOutputTokens: outputTokens,
             turnSignal: loopSignal,
             timeoutSignal: hardTimeoutSignal,
             signal,
@@ -328,6 +333,53 @@ export class TurnRunner {
             onReasoning: reasoningCb,
           });
           if (result.stopReason) lastModelStopReason = result.stopReason;
+          // 续写、放大预算、空回复重试都会重复调模型，usage 每次调用后立即累计，不能只记最后一次。
+          if (result.usage) addUsage(usage, result.usage);
+          // 输出被长度上限截断（stopReason=length）时不能当成完整回复：
+          // 正文有内容就接着让模型续写并拼接，正文为空说明思考吃光了输出预算，放大预算重试。
+          if (result.stopReason === "length" && continuations < limits.maxOutputContinuations) {
+            continuations++;
+            if (result.text.trim()) {
+              carriedText += result.text;
+              carriedReasoning += result.reasoning;
+              logger?.warn("model output truncated by length, continuing", {
+                sessionId: session.id,
+                iteration,
+                continuation: continuations,
+                chars: result.text.length,
+                toolCalls: result.toolCalls.length,
+              });
+              const parts: ModelMessage[] = [{ role: "assistant", content: result.text }];
+              if (result.toolCalls.length > 0) {
+                parts.push({
+                  role: "system",
+                  content: "上一条回复里的工具调用参数被输出长度上限截断了。请重新完整输出这次工具调用（参数必须是完整 JSON），不要重复已写的正文。",
+                });
+              } else {
+                parts.push({
+                  role: "system",
+                  content: "上一条回复因达到输出长度上限被截断。请从断点处接着写，不要重复已输出的内容，也不要重新开头。",
+                });
+              }
+              messages = [...messages, ...parts];
+              continue;
+            }
+            outputTokens = Math.min(outputTokens * 2, limits.maxOutputTokens * 8);
+            logger?.warn("empty model response hit length limit, retrying with larger output budget", {
+              sessionId: session.id,
+              iteration,
+              continuation: continuations,
+              maxOutputTokens: outputTokens,
+            });
+            continue;
+          }
+          if (result.stopReason === "length") {
+            logger?.warn("model output still truncated after continuations, keeping partial reply", {
+              sessionId: session.id,
+              iteration,
+              continuations,
+            });
+          }
           // 空最终响应不能当成正常结束写进会话：带工具调用时为空文本是正常的，
           // 既没有正文也没有工具调用时重试几次，仍然为空就明确失败。
           if (result.toolCalls.length === 0 && !result.text.trim()) {
@@ -380,8 +432,17 @@ export class TurnRunner {
         if (stopReason === "timeout") break;
         throw new Error("model call failed");
       }
-      if (result.usage) addUsage(usage, result.usage);
-
+      if (carriedText) {
+        const merged = carriedText + result.text;
+        if (merged.length > limits.maxOutputChars) {
+          attachPartial(new OutputLimitError(`model output exceeded ${limits.maxOutputChars} chars`));
+        }
+        result = {
+          ...result,
+          text: merged,
+          reasoning: carriedReasoning + result.reasoning,
+        };
+      }
       const text = result.text;
       const toolCalls = result.toolCalls;
 
@@ -572,6 +633,7 @@ export class TurnRunner {
     messages: ModelMessage[];
     tools: ToolSpec[];
     limits: HarnessLimits;
+    maxOutputTokens?: number;
     turnSignal: AbortSignal;
     timeoutSignal: AbortSignal;
     signal?: AbortSignal;
@@ -598,7 +660,7 @@ export class TurnRunner {
         model: this.#opts.modelName,
         messages,
         tools: tools.length ? tools : undefined,
-        maxOutputTokens: limits.maxOutputTokens,
+        maxOutputTokens: input.maxOutputTokens ?? limits.maxOutputTokens,
         signal: turnSignal,
       };
       try {

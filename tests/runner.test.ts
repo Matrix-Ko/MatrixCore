@@ -315,3 +315,88 @@ test("同一内核同时挂两个适配器，消息不串线", async () => {
   assert.equal(kernel.sessions.count(), 2);
   await kernel.stop();
 });
+
+test("输出被长度上限截断（stopReason=length）时自动续写并拼接正文", async () => {
+  const model = scriptedModel([
+    [{ type: "text_delta", delta: "前半段" }, { type: "done", stopReason: "length" }],
+    [{ type: "text_delta", delta: "后半段" }, { type: "done", stopReason: "stop" }],
+  ]);
+  const kernel = new Kernel({ logger: silent(), model, limits: { maxOutputContinuations: 2 } });
+  const adapter = new CollectAdapter();
+  await kernel.use(adapter);
+  await kernel.start();
+  adapter.send("写长点");
+  await tick(60);
+  assert.equal(model.requests.length, 2);
+  assert.match(model.requests[1].messages.at(-1)!.content, /接着写/);
+  assert.equal(model.requests[1].messages.at(-2)!.role, "assistant");
+  assert.equal(adapter.messages().at(-1), "前半段后半段");
+  const assistant = kernel.sessions.list()[0].messages.filter((m) => m.role === "assistant");
+  assert.equal(assistant.length, 1);
+  await kernel.stop();
+});
+
+test("截断且正文为空时放大输出预算重试", async () => {
+  const model = scriptedModel([
+    [{ type: "reasoning_delta", delta: "想很久" }, { type: "done", stopReason: "length" }],
+    [{ type: "text_delta", delta: "说完了" }, { type: "done", stopReason: "stop" }],
+  ]);
+  const kernel = new Kernel({ logger: silent(), model, limits: { maxOutputTokens: 1000, maxOutputContinuations: 2 } });
+  const adapter = new CollectAdapter();
+  await kernel.use(adapter);
+  await kernel.start();
+  adapter.send("问");
+  await tick(60);
+  assert.equal(model.requests.length, 2);
+  assert.equal(model.requests[0].maxOutputTokens, 1000);
+  assert.equal(model.requests[1].maxOutputTokens, 2000);
+  assert.equal(adapter.messages().at(-1), "说完了");
+  await kernel.stop();
+});
+
+test("续写次数用尽后保留已拿到的部分回复，并记录 stopReason=length", async () => {
+  const model: ModelPort = {
+    async *chat() {
+      yield { type: "text_delta", delta: "断在" };
+      yield { type: "done", stopReason: "length" };
+    },
+  };
+  const kernel = new Kernel({ logger: silent(), model, limits: { maxOutputContinuations: 2 } });
+  const adapter = new CollectAdapter();
+  await kernel.use(adapter);
+  await kernel.start();
+  adapter.send("问");
+  await tick(80);
+  assert.equal(adapter.messages().at(-1), "断在断在断在");
+  const finished = adapter.events.find((e) => e.type === "turn.finished")!.payload as { stopReason?: string };
+  assert.equal(finished.stopReason, "length");
+  await kernel.stop();
+});
+
+test("续写与空回复重试的 usage 全部累计，不只记最后一次", async () => {
+  const model = scriptedModel([
+    [
+      { type: "text_delta", delta: "甲" },
+      { type: "usage", usage: { promptTokens: 10, completionTokens: 4, totalTokens: 14 } },
+      { type: "done", stopReason: "length" },
+    ],
+    [
+      { type: "text_delta", delta: "乙" },
+      { type: "usage", usage: { promptTokens: 12, completionTokens: 6, totalTokens: 18 } },
+      { type: "done", stopReason: "stop" },
+    ],
+  ]);
+  const kernel = new Kernel({ logger: silent(), model, limits: { maxOutputContinuations: 2 } });
+  const adapter = new CollectAdapter();
+  await kernel.use(adapter);
+  await kernel.start();
+  adapter.send("问");
+  await tick(60);
+  const finished = adapter.events.find((e) => e.type === "turn.finished")!.payload as {
+    usage?: { promptTokens: number; completionTokens: number; totalTokens: number };
+  };
+  assert.equal(finished.usage?.totalTokens, 32);
+  assert.equal(finished.usage?.promptTokens, 22);
+  assert.equal(finished.usage?.completionTokens, 10);
+  await kernel.stop();
+});

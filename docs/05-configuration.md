@@ -142,6 +142,7 @@ MATRIXCORE_MAX_INPUT_CHARS=32000
 MATRIXCORE_MAX_INPUT_TOKENS=120000        # 未显式设置时按 min(窗口×0.75, 窗口-最大输出-4096) 推算
 MATRIXCORE_CONTEXT_WINDOW_TOKENS=160000   # 模型上下文窗口，别名 MATRIXCORE_MODEL_CONTEXT_TOKENS
 MATRIXCORE_MAX_OUTPUT_TOKENS=4096
+MATRIXCORE_MAX_OUTPUT_CONTINUATIONS=2        # 输出被长度上限截断（stopReason=length）时自动续写/放大预算的次数，0 关闭
 MATRIXCORE_MAX_OUTPUT_CHARS=64000
 MATRIXCORE_TURN_TIMEOUT_MS=1800000
 MATRIXCORE_WRAPUP_RESERVE_MS=60000        # 回合结束前预留的收尾时间，0 关闭软超时收尾
@@ -168,6 +169,7 @@ MATRIXCORE_TOOL_DENYLIST=danger.tool
 行为说明：
 
 - 模型请求自动带 `stream_options.include_usage`，解析 `usage` 后写入 `turn.finished` 事件的 `usage`、会话 `meta.usage`（累计 prompt/completion/total/cached/reasoning token 与轮数），并输出到 `turn finished` 结构化日志。
+- 模型因输出长度上限被截断（`stopReason=length`）时不当作完整回复：正文有内容就以 assistant 消息加续写提示接着写并拼接，正文为空说明思考吃光了预算就放大 `maxOutputTokens`（最多 8 倍）重试，最多 `maxOutputContinuations` 次；次数用尽后保留已拿到的部分回复并在 `turn.finished` 里保留 `stopReason=length`，拼接结果超过 `maxOutputChars` 才报错。续写与重试的每次模型调用 usage 都累计。
 - 历史超过 `MATRIXCORE_MAX_HISTORY_MESSAGES` 时按用户回合整组丢弃最早历史，并追加省略说明；单次请求估算输入 token 超过 `MATRIXCORE_MAX_INPUT_TOKENS` 时先裁历史，仍超限则中止回合。
 - 估算输入 token 超过 `maxInputTokens × compactThresholdPercent%` 时自动压缩：把较早历史（含同一用户回合里较早的工具步骤）摘要成 system 消息，只保留最近约 `compactKeepTokens` 的完整步骤；压缩失败时回退为按整块丢弃最早步骤，不再优先静默截断工具结果。模型返回上下文溢出错误时按 `maxContextOverflowRetries` 压缩后重试。
 - 单个工具结果超过 `maxToolResultChars` 时完整输出落盘到 `MATRIXCORE_TOOL_OUTPUT_DIR`，回写模型的内容只保留首尾摘要与文件路径。

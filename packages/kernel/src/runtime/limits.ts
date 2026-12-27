@@ -26,6 +26,8 @@ export interface HarnessLimits {
   contextWindowTokens: number;
   /** 每次模型调用的最大输出 token（传给 Provider） */
   maxOutputTokens: number;
+  /** 模型输出因长度上限被截断（stopReason=length）时自动续写/放大预算的次数 */
+  maxOutputContinuations: number;
   /** 单轮模型输出文本最大字符数，超限中止 */
   maxOutputChars: number;
   /** 单回合总超时（毫秒） */
@@ -64,6 +66,7 @@ export const DEFAULT_LIMITS: HarnessLimits = {
   maxInputTokens: 120_000,
   contextWindowTokens: 160_000,
   maxOutputTokens: 4096,
+  maxOutputContinuations: 2,
   maxOutputChars: 64_000,
   turnTimeoutMs: 1_800_000,
   wrapUpReserveMs: 60_000,
@@ -83,6 +86,7 @@ const ZERO_ALLOWED = new Set<keyof HarnessLimits>([
   "modelRetryDelayMs",
   "wrapUpReserveMs",
   "maxContextOverflowRetries",
+  "maxOutputContinuations",
 ]);
 
 /** 合并并校验边界配置；非法值回退到默认值，避免配置错误把边界关掉。 */
@@ -125,6 +129,7 @@ export const LIMIT_ENV_KEYS: ReadonlyArray<[keyof HarnessLimits, string]> = [
   ["maxInputTokens", "MATRIXCORE_MAX_INPUT_TOKENS"],
   ["contextWindowTokens", "MATRIXCORE_CONTEXT_WINDOW_TOKENS"],
   ["maxOutputTokens", "MATRIXCORE_MAX_OUTPUT_TOKENS"],
+  ["maxOutputContinuations", "MATRIXCORE_MAX_OUTPUT_CONTINUATIONS"],
   ["maxOutputChars", "MATRIXCORE_MAX_OUTPUT_CHARS"],
   ["turnTimeoutMs", "MATRIXCORE_TURN_TIMEOUT_MS"],
   ["wrapUpReserveMs", "MATRIXCORE_WRAPUP_RESERVE_MS"],

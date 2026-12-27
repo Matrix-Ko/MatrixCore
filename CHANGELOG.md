@@ -1,5 +1,12 @@
 # CHANGELOG
 
+## 2026-12-27 · 输出被长度上限截断时自动续写
+
+- 修复模型回复因输出 token 上限被截断（`stopReason=length`）时被当成完整答复直接发给用户的问题：Runner 新增续写循环，正文有内容就追加 assistant 消息 + 续写提示让模型从断点接着写并拼接，工具调用参数被截断时要求重新完整输出该次调用；正文为空（思考吃光输出预算）时把 `maxOutputTokens` 翻倍重试（最多 8 倍）。新增边界项 `maxOutputContinuations`（默认 2，0 关闭，环境变量 `MATRIXCORE_MAX_OUTPUT_CONTINUATIONS`）。
+- 次数用尽后不再继续硬截：保留已拿到的部分回复，`turn.finished` 仍带 `stopReason=length`，并记录 `model output still truncated after continuations` 告警日志；拼接结果超过 `maxOutputChars` 才报错。
+- 顺带修掉续写/空回复重试时 usage 只记最后一次调用的问题：`addUsage` 改为每次模型调用返回后立即累计（原先只在回合末尾累加一次），重试消耗的 token 也能进 `turn.finished` 与会话 `meta.usage`。
+- 更新 `docs/05-configuration.md`，新增 4 项回归测试（测试总数 78，全部通过）。
+
 ## 2026-12-27 · 端到端测试与宿主环境隔离
 
 - 修复 CLI 端到端测试在宿主机带着 `MATRIXCORE_*` 环境变量时失败的问题：子进程会继承模型网关、工具、数据库等配置，把「无配置内核回显一行」的测试变成了真实对话（甚至因没连上网关报 `fetch failed`）。测试改为剥离全部 `MATRIXCORE_*` 变量后再启动子进程。
