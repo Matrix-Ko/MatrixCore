@@ -6,6 +6,7 @@
 - 次数用尽后不再继续硬截：保留已拿到的部分回复，`turn.finished` 仍带 `stopReason=length`，并记录 `model output still truncated after continuations` 告警日志；拼接结果超过 `maxOutputChars` 才报错。
 - 顺带修掉续写/空回复重试时 usage 只记最后一次调用的问题：`addUsage` 改为每次模型调用返回后立即累计（原先只在回合末尾累加一次），重试消耗的 token 也能进 `turn.finished` 与会话 `meta.usage`。
 - 更新 `docs/05-configuration.md`，新增 4 项回归测试（测试总数 78，全部通过）。
+- 启动日志 `matrixcore started` 的 `limits` 里补上 `maxOutputTokens` 与 `maxOutputContinuations`，重启后从日志就能核对线上生效的输出预算和续写次数，不用再去翻环境变量。
 
 ## 2026-12-27 · 端到端测试与宿主环境隔离
 
