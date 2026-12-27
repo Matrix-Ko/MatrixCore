@@ -2,7 +2,7 @@
 
 ## 2026-12-27 · 放宽迭代上限并保留失败现场
 
-- 默认 `maxIterations` 由 16 提到 64，`maxToolCalls` 由 32 提到 128，`turnTimeoutMs` 由 180 秒提到 600 秒；`MATRIXCORE_MAX_ITERATIONS` / `MATRIXCORE_MAX_TOOL_CALLS` / `MATRIXCORE_TURN_TIMEOUT_MS` 仍可覆盖。
+- 对照 OpenCode v2.6.6 核心代码（`SessionRunner`）：其 agent 默认不设 `steps` 上限，仅支持按 agent 可选配置 `steps`（旧名 `maxSteps`），到达上限时注入最后一步提示并禁用工具强制文字收尾。MatrixCore 保留硬边界并继续放宽：默认 `maxIterations` 16→64→256、`maxToolCalls` 32→128→512、`turnTimeoutMs` 180 秒→600 秒→1800 秒；`MATRIXCORE_MAX_ITERATIONS` / `MATRIXCORE_MAX_TOOL_CALLS` / `MATRIXCORE_TURN_TIMEOUT_MS` 仍可覆盖。
 - 达到 `maxIterations` 时不再直接抛 `turn exceeded max iterations` 丢弃整轮：追加一次不带工具的收尾模型调用，让模型基于已有步骤给出结论或说明未完成部分；收尾调用失败或没有正文时返回兜底说明，已执行步骤照常落库。
 - 回合因超时、取消或模型报错失败时，把已产生的助手消息与工具结果写入会话历史（工具结果改为在工具全部执行完后落盘，避免留下没有对应结果的 tool_call）。
 - 新增 3 项回归测试（测试总数 61）。
