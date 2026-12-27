@@ -499,7 +499,51 @@ export function fitMessagesToBudget(messages: ModelMessage[], toolsTokens: numbe
     while (end < lastUser && out[end].role !== "user") end++;
     out.splice(prefixEnd, end - prefixEnd);
   }
+
+  if (total() <= maxInputTokens) return out;
+
+  // 单回合里工具调用很多时，历史已经删无可删：从最老的开始逐级截断工具输出，
+  // 只改 tool 消息正文、保留 tool_call 配对，避免 Provider 因孤立 tool 消息拒绝请求。
+  const toolIndexes = out
+    .map((message, index) => (index >= prefixEnd && message.role === "tool" ? index : -1))
+    .filter((index) => index >= 0);
+  for (const cap of [4000, 2000, 1000, 500, 200]) {
+    for (const index of toolIndexes) {
+      const message = out[index];
+      if (message.content.length <= cap) continue;
+      out[index] = { ...message, content: clipForBudget(message.content, cap) };
+      if (total() <= maxInputTokens) return out;
+    }
+  }
+
+  // 最后兜底：截断当前回合里的普通文本消息；不碰带 toolCalls 的助手消息，免得参数 JSON 被截断。
+  let lastUser = -1;
+  for (let i = out.length - 1; i >= 0; i--) {
+    if (out[i].role === "user") {
+      lastUser = i;
+      break;
+    }
+  }
+  for (const cap of [4000, 1000, 200]) {
+    for (let i = prefixEnd; i < out.length; i++) {
+      const message = out[i];
+      if (i === lastUser || message.role === "system" || message.role === "tool" || message.toolCalls?.length) continue;
+      if (message.content.length <= cap) continue;
+      out[i] = { ...message, content: clipForBudget(message.content, cap) };
+      if (total() <= maxInputTokens) return out;
+    }
+  }
   return out;
+}
+
+/** 按预算截断正文：保留开头和结尾，中间标注已截断。 */
+function clipForBudget(text: string, maxChars: number): string {
+  const marker = "\n…（已按上下文预算截断）…\n";
+  if (text.length <= maxChars) return text;
+  const keep = Math.max(40, maxChars - marker.length);
+  const head = Math.ceil(keep * 0.7);
+  const tail = keep - head;
+  return text.slice(0, head) + marker + (tail > 0 ? text.slice(text.length - tail) : "");
 }
 
 function groupByUserTurn(history: Message[]): Message[][] {

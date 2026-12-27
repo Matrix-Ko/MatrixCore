@@ -2,7 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { Kernel } from "../packages/kernel/src/kernel.ts";
 import { Logger } from "../packages/kernel/src/lifecycle/logger.ts";
-import type { ModelEvent, ModelPort, ModelRequest } from "../packages/kernel/src/ports/model.ts";
+import type { ModelEvent, ModelMessage, ModelPort, ModelRequest } from "../packages/kernel/src/ports/model.ts";
+import { estimateMessagesTokens } from "../packages/kernel/src/ports/model.ts";
+import { fitMessagesToBudget } from "../packages/kernel/src/runtime/runner.ts";
 import type { ToolPort } from "../packages/kernel/src/ports/tool.ts";
 import type { PromptPort } from "../packages/kernel/src/ports/prompt.ts";
 import type { ProtocolAdapter, AdapterContext } from "../packages/kernel/src/protocol/adapter.ts";
@@ -207,6 +209,26 @@ test("回合失败时保留已经产生的助手与工具消息", async () => {
   const roles = kernel.sessions.list()[0].messages.map((m) => m.role);
   assert.deepEqual(roles, ["user", "assistant", "tool"]);
   await kernel.stop();
+});
+
+test("单回合工具结果过多时按预算截断最老的输出而不是直接失败", () => {
+  const messages: ModelMessage[] = [
+    { role: "system", content: "系统提示".repeat(20) },
+    { role: "user", content: "跑个长任务" },
+  ];
+  for (let i = 0; i < 30; i++) {
+    messages.push({ role: "assistant", content: "", toolCalls: [{ id: `c${i}`, name: "shell", arguments: {} }] });
+    messages.push({ role: "tool", content: `第${i}次输出` + "x".repeat(3000), toolCallId: `c${i}`, name: "shell" });
+  }
+  const maxInputTokens = 6000;
+  const toolsTokens = 500;
+  const fitted = fitMessagesToBudget(messages, toolsTokens, maxInputTokens);
+  assert.ok(estimateMessagesTokens(fitted) + toolsTokens <= maxInputTokens);
+  assert.equal(fitted.length, messages.length);
+  assert.equal(fitted[2].role, "assistant");
+  assert.equal(fitted[3].role, "tool");
+  assert.ok(fitted[3].content.length < 4000);
+  assert.match(fitted[3].content, /已按上下文预算截断/);
 });
 
 test("同一内核同时挂两个适配器，消息不串线", async () => {

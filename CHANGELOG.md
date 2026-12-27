@@ -1,5 +1,10 @@
 # CHANGELOG
 
+## 2026-12-27 · 单回合工具结果超预算时逐级截断
+
+- 修复长单回合任务报 `input token budget exceeded (estimated 60411 > 60000)` 的问题：`fitMessagesToBudget` 原来只删最后一个 user 消息之前的历史组，单回合内几十次工具调用的结果全部堆在预算内删不掉，于是直接中止回合。现在删完历史后仍超限时，从最老的 `tool` 消息开始按 4000/2000/1000/500/200 字符逐级截断正文（保留开头与结尾，中间标注「已按上下文预算截断」），保留 tool_call 配对；工具结果截完仍超限再兜底截断当前回合的普通文本消息（不碰带 `toolCalls` 的助手消息，避免参数 JSON 断掉）。
+- 新增 1 项回归测试（测试总数 62，全部通过）。
+
 ## 2026-12-27 · 放宽迭代上限并保留失败现场
 
 - 对照 OpenCode v2.6.6 核心代码（`SessionRunner`）：其 agent 默认不设 `steps` 上限，仅支持按 agent 可选配置 `steps`（旧名 `maxSteps`），到达上限时注入最后一步提示并禁用工具强制文字收尾。MatrixCore 保留硬边界并继续放宽：默认 `maxIterations` 16→64→256、`maxToolCalls` 32→128→512、`turnTimeoutMs` 180 秒→600 秒→1800 秒；`MATRIXCORE_MAX_ITERATIONS` / `MATRIXCORE_MAX_TOOL_CALLS` / `MATRIXCORE_TURN_TIMEOUT_MS` 仍可覆盖。
