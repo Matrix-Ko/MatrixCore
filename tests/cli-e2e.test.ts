@@ -6,9 +6,21 @@ import { dirname, resolve } from "node:path";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
+// 宿主机可能带着 MatrixCore 的运行时环境变量（模型网关、工具、数据库路径等），
+// 端到端测试要跑在「无配置」的内核上，这里统一剥掉，避免被外部环境影响结果。
+function cleanEnv(): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {};
+  for (const [key, value] of Object.entries(process.env)) {
+    if (key.startsWith("MATRIXCORE_")) continue;
+    env[key] = value;
+  }
+  return env;
+}
+
 test("CLI 适配器：stdin 输入一行、stdout 回一行，EOF 后优雅退出", async () => {
   const child = spawn(process.execPath, ["packages/kernel/src/main.ts", "--log-level", "error"], {
     cwd: root,
+    env: cleanEnv(),
     stdio: ["pipe", "pipe", "pipe"],
   });
   let out = "";

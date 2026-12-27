@@ -1,5 +1,10 @@
 # CHANGELOG
 
+## 2026-12-27 · 端到端测试与宿主环境隔离
+
+- 修复 CLI 端到端测试在宿主机带着 `MATRIXCORE_*` 环境变量时失败的问题：子进程会继承模型网关、工具、数据库等配置，把「无配置内核回显一行」的测试变成了真实对话（甚至因没连上网关报 `fetch failed`）。测试改为剥离全部 `MATRIXCORE_*` 变量后再启动子进程。
+- 测试总数 74，全部通过（此前 73/74，1 项环境相关失败）。
+
 ## 2026-12-27 · 模型网关连接失败原因透出与重试窗口放宽
 
 - 修复模型网关短暂不可用时界面只显示 `运行出错：fetch failed` 的问题：OpenAI 兼容 Provider 的 `normalizeError` 现在会把 `fetch` 的底层 `cause`（如 `connect ECONNREFUSED 127.0.0.1:8788`，兼容 AggregateError 多错误与 cause 链）拼进错误消息，`turn failed` 日志和发回 MatrixBot 的报错都能看到具体原因。
