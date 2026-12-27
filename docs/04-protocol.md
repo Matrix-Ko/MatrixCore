@@ -24,7 +24,7 @@
   {"channelId":"room-1","text":"你好","messageId":"可选","systemPrompt":"可选本轮系统提示","meta":{},"replyUrl":"可选 webhook"}
   ```
   返回 `202 {"accepted":true}`；缺 `channelId`/`text` 返回 400；超限返回 429。`systemPrompt` 只注入本轮的模型上下文，不写入会话历史。
-- `GET /v1/events?channelId=room-1`：SSE 流，事件 `outbound.delta` / `outbound.message` / `tool.started` / `tool.finished` / `turn.finished`，数据为 `{type,sessionId,channel,payload}`；15 秒心跳。工具进度事件 payload：`tool.started` 为 `{callId,name}`，`tool.finished` 为 `{callId,name,status:"ok"|"error",durationMs,error?}`；`turn.finished` 为 `{turnId,status:"done"|"failed"|"cancelled",durationMs,error?,usage?}`。
+- `GET /v1/events?channelId=room-1`：SSE 流，事件 `outbound.delta` / `outbound.reasoning` / `outbound.message` / `tool.started` / `tool.finished` / `turn.finished`，数据为 `{type,sessionId,channel,payload}`；15 秒心跳。`outbound.reasoning` 为模型思考增量 `{delta}`；`outbound.message` 为 `{text,reasoning?}`（`reasoning` 是本轮累计思考）；工具进度事件 payload：`tool.started` 为 `{callId,name,args}`，`tool.finished` 为 `{callId,name,status:"ok"|"error",durationMs,preview?,error?}`；`turn.finished` 为 `{turnId,status:"done"|"failed"|"cancelled",durationMs,error?,usage?,stopReason?}`。
 - `POST /v1/cancel` `{"channelId":"room-1"}`：取消该通道当前在途回合，返回 `200 {"cancelled":true|false}`。
 - `GET /v1/capabilities`（需鉴权）：`{protocol,basePath,features:{messages,events,cancel,systemPrompt}}`，用于验证 Bearer token。
 - `GET /health`：`{status,version,uptimeMs,adapters,sessions,pendingTurns}`。

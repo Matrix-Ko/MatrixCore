@@ -231,6 +231,75 @@ test("单回合工具结果过多时按预算截断最老的输出而不是直�
   assert.match(fitted[3].content, /已按上下文预算截断/);
 });
 
+test("思考内容与结束原因：透传 reasoning 事件，最终消息带 reasoning，turn.finished 带 stopReason", async () => {
+  const model = scriptedModel([
+    [
+      { type: "reasoning_delta", delta: "先" },
+      { type: "reasoning_delta", delta: "想" },
+      { type: "text_delta", delta: "答案" },
+      { type: "done", stopReason: "stop" },
+    ],
+  ]);
+  const kernel = new Kernel({ logger: silent(), model });
+  const adapter = new CollectAdapter();
+  await kernel.use(adapter);
+  await kernel.start();
+  adapter.send("问");
+  await tick();
+  const reasoningDeltas = adapter.events
+    .filter((e) => e.type === "outbound.reasoning")
+    .map((e) => (e.payload as { delta: string }).delta)
+    .join("");
+  assert.equal(reasoningDeltas, "先想");
+  const final = adapter.events.find((e) => e.type === "outbound.message")!.payload as OutboundMessagePayload;
+  assert.equal(final.text, "答案");
+  assert.equal(final.reasoning, "先想");
+  const finished = adapter.events.find((e) => e.type === "turn.finished")!.payload as { stopReason?: string };
+  assert.equal(finished.stopReason, "stop");
+  await kernel.stop();
+});
+
+test("空最终响应自动重试，不写入空助手消息", async () => {
+  const model = scriptedModel([
+    [{ type: "done", stopReason: "stop" }],
+    [{ type: "text_delta", delta: "补上了" }, { type: "done", stopReason: "stop" }],
+  ]);
+  const kernel = new Kernel({ logger: silent(), model, limits: { maxModelRetries: 2, modelRetryDelayMs: 1 } });
+  const adapter = new CollectAdapter();
+  await kernel.use(adapter);
+  await kernel.start();
+  adapter.send("问");
+  await tick();
+  assert.equal(model.requests.length, 2);
+  assert.match(model.requests[1].messages.at(-1)!.content, /上一条回复是空的/);
+  assert.equal(adapter.messages().at(-1), "补上了");
+  const assistant = kernel.sessions.list()[0].messages.filter((m) => m.role === "assistant");
+  assert.equal(assistant.length, 1);
+  assert.ok(assistant[0].content.some((p) => p.type === "text" && p.text.trim()));
+  await kernel.stop();
+});
+
+test("连续空响应明确失败，不写入空助手消息", async () => {
+  const model: ModelPort = {
+    async *chat() {
+      yield { type: "done", stopReason: "stop" };
+    },
+  };
+  const kernel = new Kernel({ logger: silent(), model, limits: { maxModelRetries: 1, modelRetryDelayMs: 1 } });
+  const adapter = new CollectAdapter();
+  await kernel.use(adapter);
+  await kernel.start();
+  adapter.send("问");
+  await tick(60);
+  assert.match(adapter.messages().at(-1)!, /empty response/);
+  const failedMsg = adapter.events.find((e) => e.type === "outbound.message")!.payload as OutboundMessagePayload;
+  assert.equal(failedMsg.meta?.error, true);
+  const finished = adapter.events.find((e) => e.type === "turn.finished")!.payload as { status?: string };
+  assert.equal(finished.status, "failed");
+  assert.deepEqual(kernel.sessions.list()[0].messages.map((m) => m.role), ["user"]);
+  await kernel.stop();
+});
+
 test("同一内核同时挂两个适配器，消息不串线", async () => {
   const kernel = new Kernel({ logger: silent() });
   const a = new CollectAdapter("alpha");

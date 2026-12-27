@@ -17,6 +17,7 @@ import type {
   Message,
   OutboundDeltaPayload,
   OutboundMessagePayload,
+  OutboundReasoningPayload,
   ToolProgressPayload,
   Channel,
 } from "./model/types.ts";
@@ -51,6 +52,8 @@ export interface KernelOptions {
   echoResponder?: boolean;
   /** 模型流式文本回调（在 outbound.delta 事件之外额外观察） */
   onDelta?: (sessionId: string, delta: string) => void;
+  /** 模型思考过程回调（在 outbound.reasoning 事件之外额外观察） */
+  onReasoning?: (sessionId: string, delta: string) => void;
   /** 适配器请求停止时回调，由宿主进程决定如何退出 */
   onStopRequest?: (reason?: string) => void;
 }
@@ -82,12 +85,14 @@ export class Kernel {
   #queueDepth = new Map<string, number>();
   #controllers = new Map<string, AbortController>();
   #onDelta?: (sessionId: string, delta: string) => void;
+  #onReasoning?: (sessionId: string, delta: string) => void;
   #onStopRequest?: (reason?: string) => void;
 
   constructor(opts: KernelOptions = {}) {
     this.log = opts.logger ?? new Logger("info");
     this.agentId = opts.agentId ?? "default";
     this.#onDelta = opts.onDelta;
+    this.#onReasoning = opts.onReasoning;
     this.#onStopRequest = opts.onStopRequest;
     this.sessions = new SessionStore(opts.store);
     this.#modelMode = !!opts.model;
@@ -241,6 +246,8 @@ export class Kernel {
       let text: string;
       let usage: TokenUsage | undefined;
       let iterations: number | undefined;
+      let reasoning: string | undefined;
+      let modelStopReason: string | undefined;
       if (this.#modelMode && this.runner) {
         const result = await this.runner.run({
           session,
@@ -259,6 +266,17 @@ export class Kernel {
               payload: { delta, replyTo: userMessage.id } satisfies OutboundDeltaPayload,
             });
           },
+          onReasoning: (delta) => {
+            this.#onReasoning?.(session.id, delta);
+            void this.bus.emit({
+              id: newId("evt"),
+              type: "outbound.reasoning",
+              ts: Date.now(),
+              sessionId: session.id,
+              channel,
+              payload: { delta, replyTo: userMessage.id } satisfies OutboundReasoningPayload,
+            });
+          },
           onToolStart: (call) => {
             void this.bus.emit({
               id: newId("evt"),
@@ -266,7 +284,7 @@ export class Kernel {
               ts: Date.now(),
               sessionId: session.id,
               channel,
-              payload: { callId: call.id, name: call.name } satisfies ToolProgressPayload,
+              payload: { callId: call.id, name: call.name, args: call.arguments } satisfies ToolProgressPayload,
             });
           },
           onToolFinish: (call, toolResult, durationMs) => {
@@ -281,6 +299,7 @@ export class Kernel {
                 name: call.name,
                 status: toolResult.isError ? "error" : "ok",
                 durationMs,
+                preview: truncatePreview(outputToText(toolResult.output)),
                 ...(toolResult.isError ? { error: truncateError(outputToText(toolResult.output)) } : {}),
               } satisfies ToolProgressPayload,
             });
@@ -290,6 +309,8 @@ export class Kernel {
         text = result.text;
         usage = result.usage;
         iterations = result.iterations;
+        reasoning = result.reasoning || undefined;
+        modelStopReason = result.stopReason;
         this.#recordUsage(session, usage);
       } else {
         text = await this.#runResponder({ sessionId: session.id, agentId: this.agentId, text: inputText, meta: payload.meta }, controller.signal);
@@ -309,7 +330,11 @@ export class Kernel {
         ts: Date.now(),
         sessionId: session.id,
         channel,
-        payload: { text, replyTo: userMessage.id } satisfies OutboundMessagePayload,
+        payload: {
+          text,
+          replyTo: userMessage.id,
+          ...(reasoning ? { reasoning } : {}),
+        } satisfies OutboundMessagePayload,
       });
       const durationMs = Date.now() - startedAt;
       await this.bus.emit({
@@ -318,7 +343,14 @@ export class Kernel {
         ts: Date.now(),
         sessionId: session.id,
         channel,
-        payload: { turnId, status: "done", durationMs, ...(iterations !== undefined ? { iterations } : {}), ...(usage ? { usage } : {}) },
+        payload: {
+          turnId,
+          status: "done",
+          durationMs,
+          ...(iterations !== undefined ? { iterations } : {}),
+          ...(usage ? { usage } : {}),
+          ...(modelStopReason ? { stopReason: modelStopReason } : {}),
+        },
       });
       if (usage) {
         this.log.info("turn finished", {
@@ -326,6 +358,7 @@ export class Kernel {
           turnId,
           durationMs,
           iterations,
+          ...(modelStopReason ? { stopReason: modelStopReason } : {}),
           promptTokens: usage.promptTokens,
           completionTokens: usage.completionTokens,
           cachedTokens: usage.cachedTokens ?? 0,
@@ -521,6 +554,10 @@ function outputToText(output: unknown): string {
 
 function truncateError(message: string): string {
   return message.length > 300 ? message.slice(0, 300) + "…" : message;
+}
+
+function truncatePreview(message: string, max = 2000): string {
+  return message.length > max ? message.slice(0, max) + "…" : message;
 }
 
 export type { Channel };

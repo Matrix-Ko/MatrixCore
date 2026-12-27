@@ -59,6 +59,42 @@ test("OpenAI 兼容 Provider 解析跨块 SSE 文本与工具调用", async () =
   assert.equal((events.at(-1) as any).stopReason, "tool_calls");
 });
 
+test("OpenAI 兼容 Provider 透传 reasoning 字段（流式与非流式）", async () => {
+  const streamPort = new OpenAICompatibleModelPort({
+    baseUrl: "http://gateway.local/v1",
+    model: "m",
+    fetchImpl: async () =>
+      sseResponse([
+        'data: {"choices":[{"delta":{"reasoning_content":"先"}}]}\n\n',
+        'data: {"choices":[{"delta":{"reasoning":"想"}}]}\n\n',
+        'data: {"choices":[{"delta":{"content":"答"},"finish_reason":"stop"}]}\n\n',
+        "data: [DONE]\n\n",
+      ]),
+  });
+  const streamEvents: ModelEvent[] = [];
+  for await (const e of streamPort.chat({ messages: [{ role: "user", content: "hi" }] })) streamEvents.push(e);
+  assert.equal(streamEvents.filter((e) => e.type === "reasoning_delta").map((e: any) => e.delta).join(""), "先想");
+  assert.equal(streamEvents.filter((e) => e.type === "text_delta").map((e: any) => e.delta).join(""), "答");
+  assert.equal((streamEvents.at(-1) as any).stopReason, "stop");
+
+  const fullPort = new OpenAICompatibleModelPort({
+    baseUrl: "http://gateway.local/v1",
+    model: "m",
+    fetchImpl: async () =>
+      new Response(
+        JSON.stringify({
+          choices: [{ message: { content: "完整答复", reasoning_content: "完整思考" }, finish_reason: "stop" }],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+  });
+  const fullEvents: ModelEvent[] = [];
+  for await (const e of fullPort.chat({ messages: [{ role: "user", content: "hi" }] })) fullEvents.push(e);
+  assert.equal(fullEvents.filter((e) => e.type === "reasoning_delta").map((e: any) => e.delta).join(""), "完整思考");
+  assert.equal(fullEvents.filter((e) => e.type === "text_delta").map((e: any) => e.delta).join(""), "完整答复");
+  assert.equal((fullEvents.at(-1) as any).stopReason, "stop");
+});
+
 test("OpenAI 兼容 Provider 把 HTTP 错误转成 error 事件", async () => {
   const port = new OpenAICompatibleModelPort({
     baseUrl: "http://gateway.local/v1",

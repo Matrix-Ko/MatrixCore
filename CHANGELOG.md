@@ -1,5 +1,12 @@
 # CHANGELOG
 
+## 2026-12-27 · 思考过程透传、空回复失败处理与工具信息补全
+
+- 修复模型思考内容在 MatrixBot 侧完全不可见的问题：OpenAI 兼容 Provider 解析流式 `delta.reasoning_content` / `delta.reasoning` 与非流式 `message.reasoning_content` / `reasoning`，发出 `reasoning_delta` 事件；Runner 累计本轮思考并通过 `onReasoning` 回调传出，同时记录每次模型调用返回的 `done.stopReason`；Kernel 新增 `outbound.reasoning` 事件与 `onReasoning` 回调，`outbound.message` 带本轮累计 `reasoning`，`turn.finished` 与 `turn finished` 日志带 `stopReason`；HTTP 适配器白名单同步放行 `outbound.reasoning`。
+- 修复模型返回空最终响应（既无正文也无工具调用）时仍写入空助手消息并当作正常结束的问题：Runner 对空响应按 `maxModelRetries` 自动重试并提示模型续写，`content_filter` 直接失败；重试耗尽后明确报错，失败现场按既有逻辑落库，不再留下空的 assistant 消息。
+- 工具事件补充可展示信息：`tool.started` 携带 `args`，`tool.finished` 携带输出摘要 `preview`（截断 2000 字符），供 MatrixBot 兼容层渲染工具参数与结果。
+- 更新 `docs/04-protocol.md`，新增 4 项回归测试（测试总数 73，全部通过）。
+
 ## 2026-12-27 · 上下文自动压缩、工具输出落盘与 CLI 参数调整
 
 - 修复长任务因工具结果被静默截断而反复重读直至 30 分钟超时的问题：

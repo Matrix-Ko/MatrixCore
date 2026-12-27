@@ -48,6 +48,7 @@ export interface TurnRunInput {
   systemPrompt?: string;
   signal?: AbortSignal;
   onDelta?: (delta: string) => void;
+  onReasoning?: (delta: string) => void;
   onToolStart?: (call: ToolCall) => void;
   onToolFinish?: (call: ToolCall, result: ToolResult, durationMs: number) => void;
 }
@@ -58,6 +59,10 @@ export interface TurnRunResult {
   usage: TokenUsage;
   iterations: number;
   omittedHistoryMessages: number;
+  /** 本轮累计的思考内容（所有模型调用的 reasoning） */
+  reasoning: string;
+  /** 最后一次模型调用返回的 stopReason（如 stop / length / tool_calls） */
+  stopReason?: string;
 }
 
 type StopReason = "maxIterations" | "noProgress" | "timeout";
@@ -81,10 +86,15 @@ export class TurnRunner {
   }
 
   async run(input: TurnRunInput): Promise<TurnRunResult> {
-    const { session, agentId, channel, signal, onDelta, onToolStart, onToolFinish } = input;
+    const { session, agentId, channel, signal, onDelta, onReasoning, onToolStart, onToolFinish } = input;
     const limits = this.limits;
     const produced: Message[] = [];
     const usage = emptyUsage();
+    let turnReasoning = "";
+    const reasoningCb = (delta: string) => {
+      turnReasoning += delta;
+      onReasoning?.(delta);
+    };
     const hardTimeoutSignal = AbortSignal.timeout(limits.turnTimeoutMs);
     const reserveMs = limits.wrapUpReserveMs;
     const softTimeoutSignal = reserveMs > 0
@@ -282,6 +292,7 @@ export class TurnRunner {
     let overflowRetries = 0;
     let noProgressStreak = 0;
     let stopReason: StopReason | undefined;
+    let lastModelStopReason: string | undefined;
     const repeatCounts = new Map<string, number>();
     const seenProgressKeys = new Set<string>();
 
@@ -301,7 +312,8 @@ export class TurnRunner {
       }
       this.#hooks.beforeModel?.(messages);
 
-      let result: { text: string; toolCalls: ToolCall[]; usage?: TokenUsage } | undefined;
+      let result: { text: string; toolCalls: ToolCall[]; usage?: TokenUsage; reasoning: string; stopReason?: string } | undefined;
+      let emptyFinalRetries = 0;
       while (true) {
         try {
           result = await this.#callModel({
@@ -313,7 +325,31 @@ export class TurnRunner {
             signal,
             checkTurn,
             onDelta,
+            onReasoning: reasoningCb,
           });
+          if (result.stopReason) lastModelStopReason = result.stopReason;
+          // 空最终响应不能当成正常结束写进会话：带工具调用时为空文本是正常的，
+          // 既没有正文也没有工具调用时重试几次，仍然为空就明确失败。
+          if (result.toolCalls.length === 0 && !result.text.trim()) {
+            if (result.stopReason === "content_filter") {
+              attachPartial(new Error(`model returned empty response (stopReason=content_filter)`));
+            }
+            if (emptyFinalRetries < limits.maxModelRetries) {
+              emptyFinalRetries++;
+              logger?.warn("empty model response, retrying", {
+                sessionId: session.id,
+                iteration,
+                retry: emptyFinalRetries,
+                stopReason: result.stopReason,
+              });
+              messages = [
+                ...messages,
+                { role: "system", content: "上一条回复是空的。请直接给出最终答复；如果还需要调用工具，请继续调用工具。" },
+              ];
+              continue;
+            }
+            attachPartial(new Error(`model returned empty response (stopReason=${result.stopReason ?? "unknown"})`));
+          }
           break;
         } catch (err) {
           const error = err instanceof Error ? err : new Error(String(err));
@@ -356,9 +392,18 @@ export class TurnRunner {
           role: "assistant",
           content: [{ type: "text", text }],
           createdAt: Date.now(),
+          ...(result.reasoning ? { meta: { reasoning: result.reasoning } } : {}),
         };
         produced.push(assistant);
-        return { text, messages: produced, usage, iterations: iteration, omittedHistoryMessages: omittedHistoryMessages() };
+        return {
+          text,
+          messages: produced,
+          usage,
+          iterations: iteration,
+          omittedHistoryMessages: omittedHistoryMessages(),
+          reasoning: turnReasoning,
+          ...(lastModelStopReason ? { stopReason: lastModelStopReason } : {}),
+        };
       }
 
       const assistantParts: ContentPart[] = [];
@@ -372,6 +417,7 @@ export class TurnRunner {
         role: "assistant",
         content: assistantParts,
         createdAt: Date.now(),
+        ...(result.reasoning ? { meta: { reasoning: result.reasoning } } : {}),
       };
 
       // 重复调用与配额预判，保证顺序确定
@@ -491,8 +537,10 @@ export class TurnRunner {
         signal,
         checkTurn,
         onDelta,
+        onReasoning: reasoningCb,
       });
       if (wrap.usage) addUsage(usage, wrap.usage);
+      if (wrap.stopReason) lastModelStopReason = wrap.stopReason;
       wrapText = wrap.text.trim() || fallbackText;
       iterations = iteration + 1;
     } catch (err) {
@@ -509,7 +557,15 @@ export class TurnRunner {
       createdAt: Date.now(),
     };
     produced.push(finalAssistant);
-    return { text: wrapText, messages: produced, usage, iterations, omittedHistoryMessages: omittedHistoryMessages() };
+    return {
+      text: wrapText,
+      messages: produced,
+      usage,
+      iterations,
+      omittedHistoryMessages: omittedHistoryMessages(),
+      reasoning: turnReasoning,
+      ...(lastModelStopReason ? { stopReason: lastModelStopReason } : {}),
+    };
   }
 
   async #callModel(input: {
@@ -521,8 +577,9 @@ export class TurnRunner {
     signal?: AbortSignal;
     checkTurn: () => void;
     onDelta?: (delta: string) => void;
-  }): Promise<{ text: string; toolCalls: ToolCall[]; usage?: TokenUsage }> {
-    const { messages, tools, limits, turnSignal, timeoutSignal, signal, checkTurn, onDelta } = input;
+    onReasoning?: (delta: string) => void;
+  }): Promise<{ text: string; toolCalls: ToolCall[]; usage?: TokenUsage; reasoning: string; stopReason?: string }> {
+    const { messages, tools, limits, turnSignal, timeoutSignal, signal, checkTurn, onDelta, onReasoning } = input;
     const maxAttempts = 1 + limits.maxModelRetries;
     let lastError: Error | undefined;
 
@@ -532,8 +589,10 @@ export class TurnRunner {
         checkTurn();
       }
       let text = "";
+      let reasoning = "";
       let toolCalls: ToolCall[] = [];
       let usage: TokenUsage | undefined;
+      let stopReason: string | undefined;
       let failed: Error | undefined;
       const request: ModelRequest = {
         model: this.#opts.modelName,
@@ -551,10 +610,15 @@ export class TurnRunner {
               throw new OutputLimitError(`model output exceeded ${limits.maxOutputChars} chars`);
             }
             onDelta?.(event.delta);
+          } else if (event.type === "reasoning_delta") {
+            reasoning += event.delta;
+            onReasoning?.(event.delta);
           } else if (event.type === "tool_call") {
             toolCalls.push(event.call);
           } else if (event.type === "usage") {
             usage = addUsage(usage ?? emptyUsage(), event.usage);
+          } else if (event.type === "done") {
+            stopReason = event.stopReason;
           } else if (event.type === "error") {
             failed = event.error;
             break;
@@ -586,7 +650,7 @@ export class TurnRunner {
         if (!canRetry) throw failed;
         continue;
       }
-      return { text, toolCalls, usage };
+      return { text, toolCalls, usage, reasoning, ...(stopReason ? { stopReason } : {}) };
     }
     throw lastError ?? new Error("model call failed");
   }

@@ -41,6 +41,7 @@ export interface ModelRequest {
 
 export type ModelEvent =
   | { type: "text_delta"; delta: string }
+  | { type: "reasoning_delta"; delta: string }
   | { type: "tool_call"; call: ToolCall }
   | { type: "usage"; usage: TokenUsage }
   | { type: "done"; stopReason?: string }

@@ -112,6 +112,12 @@ export class OpenAICompatibleModelPort implements ModelPort {
         if (!choice) continue;
         if (choice.finish_reason) stopReason = String(choice.finish_reason);
         const delta = choice.delta ?? {};
+        const reasoning = typeof delta.reasoning_content === "string"
+          ? delta.reasoning_content
+          : typeof delta.reasoning === "string"
+            ? delta.reasoning
+            : "";
+        if (reasoning) yield { type: "reasoning_delta", delta: reasoning };
         if (typeof delta.content === "string" && delta.content.length > 0) {
           const filtered = leakStripper.push(delta.content);
           if (filtered) {
@@ -355,6 +361,12 @@ function toToolCall(entry: PendingToolCall): ToolCall {
 
 async function* parseFullResponse(json: Record<string, any>): AsyncIterable<ModelEvent> {
   const message = json.choices?.[0]?.message ?? {};
+  const reasoning = typeof message.reasoning_content === "string"
+    ? message.reasoning_content
+    : typeof message.reasoning === "string"
+      ? message.reasoning
+      : "";
+  if (reasoning) yield { type: "reasoning_delta", delta: reasoning };
   if (typeof message.content === "string" && message.content) {
     const stripper = new DsmlStripper();
     const text = stripper.push(message.content) + stripper.flush();

@@ -197,6 +197,7 @@ export class HttpAdapter implements ProtocolAdapter {
   #onEvent(event: EventEnvelope): void {
     if (
       event.type !== "outbound.delta" &&
+      event.type !== "outbound.reasoning" &&
       event.type !== "outbound.message" &&
       event.type !== "tool.started" &&
       event.type !== "tool.finished" &&

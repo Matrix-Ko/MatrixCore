@@ -46,6 +46,7 @@ export interface Turn {
 export type EventType =
   | "inbound.message"
   | "outbound.delta"
+  | "outbound.reasoning"
   | "outbound.message"
   | "session.created"
   | "turn.started"
@@ -74,6 +75,8 @@ export interface InboundMessagePayload {
 export interface OutboundMessagePayload {
   text: string;
   replyTo?: string;
+  /** 本轮累计的思考内容（模型 reasoning 字段），供前端与落库使用 */
+  reasoning?: string;
   meta?: Record<string, unknown>;
 }
 
@@ -82,13 +85,22 @@ export interface OutboundDeltaPayload {
   replyTo?: string;
 }
 
+export interface OutboundReasoningPayload {
+  delta: string;
+  replyTo?: string;
+}
+
 export interface ToolProgressPayload {
   callId: string;
   name: string;
+  /** 仅 tool.started 携带：工具调用参数 */
+  args?: unknown;
   /** 仅 tool.finished 携带 */
   status?: "ok" | "error";
   durationMs?: number;
   error?: string;
+  /** 仅 tool.finished 携带：工具输出摘要 */
+  preview?: string;
 }
 
 export function textOf(message: Pick<Message, "content">): string {
