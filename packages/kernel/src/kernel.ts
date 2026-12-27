@@ -37,6 +37,8 @@ export interface KernelOptions {
   model?: ModelPort;
   modelName?: string;
   tool?: ToolPort;
+  /** 工具完整输出落盘目录，默认 ~/.matrixcore/tool-outputs */
+  toolOutputDir?: string;
   prompt?: PromptPort;
   policy?: PolicyPort;
   context?: ContextPort;
@@ -103,6 +105,7 @@ export class Kernel {
         policy: opts.policy,
         context: opts.context,
         logger: this.log,
+        toolOutputDir: opts.toolOutputDir,
         limits: this.limits,
       };
       this.runner = new TurnRunner(runnerOpts);

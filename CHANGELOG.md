@@ -1,5 +1,16 @@
 # CHANGELOG
 
+## 2026-12-27 · 上下文自动压缩、工具输出落盘与 CLI 参数调整
+
+- 修复长任务因工具结果被静默截断而反复重读直至 30 分钟超时的问题：
+  - 输入预算改为按模型上下文窗口推算（默认 `contextWindowTokens=160000`，`maxInputTokens=min(窗口×0.75, 窗口-最大输出-4096)`，默认 120000），新增 `MATRIXCORE_CONTEXT_WINDOW_TOKENS`（兼容别名 `MATRIXCORE_MODEL_CONTEXT_TOKENS`）。
+  - 估算输入 token 达到 `maxInputTokens × compactThresholdPercent%`（默认 75%）时自动压缩，`ContextCompactionInput` 新增 `keepTokens`/`allowSplitTurn`/`reason`；摘要中间件支持按 token 保留最近消息，并可在单个用户回合内按「用户消息 + 完整助手/工具步骤」切分，避免孤立 tool 消息；摘要含工具调用统计与首尾裁剪。
+  - 自动压缩失败时回退为按整块丢弃最早历史/步骤，不再优先逐级截断工具结果；模型报上下文溢出时按 `maxContextOverflowRetries` 压缩后重试。
+  - 单个工具结果超过 `maxToolResultChars` 时完整输出落盘到 `~/.matrixcore/tool-outputs`（可用 `MATRIXCORE_TOOL_OUTPUT_DIR` 指定），回写模型只保留首尾摘要与完整文件路径。
+  - 新增无进展检测（`maxNoProgressIterations`，`read` 按路径归一化以拦截换 offset/limit 的变体重读）与软超时收尾（`wrapUpReserveMs`，默认 60s，提前停止工具调用并用剩余时间让模型收尾，替代直接报 `turn timeout`）。
+- `main.ts` 新增 `limits` CLI 子命令，支持查看/修改 Agent 参数并持久化到 `~/.config/matrixcore/limits.json`（可用 `--limits-file` 或 `MATRIXCORE_LIMITS_FILE` 指定）：`show`、`list`、`get`、`set`、`unset`、`reset --yes`、`path`，支持 `--json` 供上层工具解析；优先级为默认值 < 参数文件 < `MATRIXCORE_LIMITS` JSON < 单项 `MATRIXCORE_*` 环境变量。启动日志补充生效的上下文预算、压缩与超时参数。
+- 更新 `docs/05-configuration.md`，新增 7 项回归测试（测试总数 69，全部通过）。
+
 ## 2026-12-27 · 单回合工具结果超预算时逐级截断
 
 - 修复长单回合任务报 `input token budget exceeded (estimated 60411 > 60000)` 的问题：`fitMessagesToBudget` 原来只删最后一个 user 消息之前的历史组，单回合内几十次工具调用的结果全部堆在预算内删不掉，于是直接中止回合。现在删完历史后仍超限时，从最老的 `tool` 消息开始按 4000/2000/1000/500/200 字符逐级截断正文（保留开头与结尾，中间标注「已按上下文预算截断」），保留 tool_call 配对；工具结果截完仍超限再兜底截断当前回合的普通文本消息（不碰带 `toolCalls` 的助手消息，避免参数 JSON 断掉）。

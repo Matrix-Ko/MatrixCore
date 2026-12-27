@@ -1,3 +1,6 @@
+import { mkdir, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import type { Channel, ContentPart, Message, Session } from "../model/types.ts";
 import {
   addUsage,
@@ -27,6 +30,8 @@ export interface TurnRunnerOptions {
   context?: ContextPort;
   logger?: Pick<Logger, "warn">;
   modelName?: string;
+  /** 工具完整输出落盘目录，默认 ~/.matrixcore/tool-outputs */
+  toolOutputDir?: string;
   /** Harness 边界限制；可只传需要覆盖的项 */
   limits?: Partial<HarnessLimits>;
   /** 兼容旧字段：等价于 limits.maxIterations */
@@ -55,6 +60,8 @@ export interface TurnRunResult {
   omittedHistoryMessages: number;
 }
 
+type StopReason = "maxIterations" | "noProgress" | "timeout";
+
 /** 阶段化回合循环：准入由内核队列负责，这里做拼上下文 → 调模型 → 调工具 → 收尾。 */
 export class TurnRunner {
   readonly limits: HarnessLimits;
@@ -78,8 +85,14 @@ export class TurnRunner {
     const limits = this.limits;
     const produced: Message[] = [];
     const usage = emptyUsage();
-    const timeoutSignal = AbortSignal.timeout(limits.turnTimeoutMs);
-    const turnSignal = signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
+    const hardTimeoutSignal = AbortSignal.timeout(limits.turnTimeoutMs);
+    const reserveMs = limits.wrapUpReserveMs;
+    const softTimeoutSignal = reserveMs > 0
+      ? AbortSignal.timeout(Math.max(1, limits.turnTimeoutMs - reserveMs))
+      : undefined;
+    const hardTurnSignal = signal ? AbortSignal.any([signal, hardTimeoutSignal]) : hardTimeoutSignal;
+    const loopSignal = softTimeoutSignal ? AbortSignal.any([hardTurnSignal, softTimeoutSignal]) : hardTurnSignal;
+    const toolOutputDir = this.#opts.toolOutputDir ?? join(homedir(), ".matrixcore", "tool-outputs");
 
     // 失败/取消时把已经产生的消息附在错误上，交给内核落库，避免本轮做过的步骤全部丢失。
     const attachPartial = (err: unknown): never => {
@@ -95,10 +108,12 @@ export class TurnRunner {
         err.name = "AbortError";
         attachPartial(err);
       }
-      if (timeoutSignal.aborted) {
+      if (hardTimeoutSignal.aborted) {
         attachPartial(new Error(`turn timeout after ${limits.turnTimeoutMs}ms`));
       }
     };
+
+    const softExpired = () => !!softTimeoutSignal?.aborted && !hardTimeoutSignal.aborted && !signal?.aborted;
 
     let promptSegments: PromptSegment[];
     try {
@@ -110,45 +125,147 @@ export class TurnRunner {
       promptSegments = [...promptSegments, { id: "request.systemPrompt", text: input.systemPrompt.trim() }];
     }
 
-    let history = session.messages;
+    const context = this.#opts.context;
+    const logger = this.#opts.logger;
+    const thresholdTokens = Math.max(1, Math.floor((limits.maxInputTokens * limits.compactThresholdPercent) / 100));
+    const summaryMaxChars = Math.max(200, Math.min(4000, Math.floor(limits.compactKeepTokens / 2)));
+
+    // 模型可见历史（含本轮已产生的步骤）与落库的 produced 分开维护：压缩只影响模型上下文。
+    let historyMessages: Message[] = session.messages.slice();
     let compactionSummary: string | undefined;
-    let compactedOmitted = 0;
-    if (this.#opts.context && session.messages.length > limits.maxHistoryMessages) {
+    let trimNotice: string | undefined;
+    let trimmedCount = 0;
+
+    const rebuildMessages = (): ModelMessage[] => {
+      const built = buildModelMessages(promptSegments, historyMessages, { maxHistoryMessages: limits.maxHistoryMessages });
+      const out = built.messages;
+      const notes: ModelMessage[] = [];
+      if (trimNotice) notes.push({ role: "system", content: trimNotice });
+      if (compactionSummary) notes.push({ role: "system", content: `较早对话摘要：\n${compactionSummary}` });
+      if (notes.length) {
+        let systemEnd = 0;
+        while (systemEnd < out.length && out[systemEnd].role === "system") systemEnd++;
+        out.splice(systemEnd, 0, ...notes);
+      }
+      return out;
+    };
+
+    const runCompaction = async (
+      reason: "messages" | "tokens" | "overflow",
+      keepTokensOverride?: number,
+    ): Promise<boolean> => {
+      if (!context) return false;
       try {
-        const compaction = await this.#opts.context.compact({
+        const compaction = await context.compact({
           sessionId: session.id,
           agentId,
           channel,
-          messages: session.messages,
+          messages: historyMessages,
           maxMessages: limits.maxHistoryMessages,
           maxTokens: limits.maxInputTokens,
+          reason,
+          ...(reason === "messages"
+            ? {}
+            : { keepTokens: keepTokensOverride ?? limits.compactKeepTokens, allowSplitTurn: true }),
         });
-        if (compaction) {
-          const keep = new Set(compaction.keepMessageIds);
-          const kept = session.messages.filter((m) => keep.has(m.id));
-          if (kept.length > 0) {
-            history = kept;
-            compactionSummary = compaction.summary.trim() || undefined;
-            compactedOmitted = session.messages.length - history.length;
-          }
-        }
+        if (!compaction) return false;
+        const keep = new Set(compaction.keepMessageIds);
+        const kept = historyMessages.filter((m) => keep.has(m.id));
+        if (kept.length === 0) return false;
+        const summaryText = compaction.summary.trim();
+        const changed = kept.length < historyMessages.length || (!!summaryText && summaryText !== compactionSummary);
+        if (!changed) return false;
+        historyMessages = kept;
+        if (summaryText) compactionSummary = mergeSummaries(compactionSummary, summaryText, summaryMaxChars);
+        return true;
       } catch (err) {
-        this.#opts.logger?.warn("context compaction failed, falling back to trim", {
+        logger?.warn("context compaction failed, falling back to trim", {
           sessionId: session.id,
           error: errorText(err),
         });
+        return false;
       }
-    }
+    };
 
-    let built = buildModelMessages(promptSegments, history, { maxHistoryMessages: limits.maxHistoryMessages });
-    let messages = built.messages;
-    const omittedHistoryMessages = compactedOmitted || built.omittedCount;
-    if (compactionSummary) {
-      let systemEnd = 0;
-      while (systemEnd < messages.length && messages[systemEnd].role === "system") systemEnd++;
-      messages.splice(systemEnd, 0, { role: "system", content: `较早对话摘要：\n${compactionSummary}` });
-    }
-    const toolCtx: ToolExecutionContext = { sessionId: session.id, agentId, channel, signal: turnSignal };
+    const dropOldestHistoryGroups = (targetTokens: number): number => {
+      let removed = 0;
+      while (estimateMessagesTokens(rebuildMessages()) + toolsTokens > targetTokens) {
+        const groups = groupByUserTurn(historyMessages);
+        if (groups.length > 1) {
+          const first = groups[0];
+          const firstIds = new Set(first.map((m) => m.id));
+          historyMessages = historyMessages.filter((m) => !firstIds.has(m.id));
+          removed += first.length;
+          continue;
+        }
+        // 只剩最后一个用户回合（单回合工具步骤很多）：按「助手 + 其后工具结果」整块丢弃最老步骤，
+        // 保留用户消息和最近步骤，避免退回到逐级截断工具输出导致模型反复重读。
+        let start = 0;
+        while (start < historyMessages.length && historyMessages[start].role !== "assistant") start++;
+        const chunks: Array<{ start: number; end: number }> = [];
+        for (let i = start; i < historyMessages.length; i++) {
+          if (historyMessages[i].role === "assistant") chunks.push({ start: i, end: i + 1 });
+          else if (chunks.length > 0) chunks[chunks.length - 1].end = i + 1;
+        }
+        if (chunks.length <= 1) break;
+        const firstChunk = chunks[0];
+        historyMessages = [
+          ...historyMessages.slice(0, firstChunk.start),
+          ...historyMessages.slice(firstChunk.end),
+        ];
+        removed += firstChunk.end - firstChunk.start;
+      }
+      return removed;
+    };
+
+    const applyFallbackTrim = (targetTokens: number): boolean => {
+      const dropped = dropOldestHistoryGroups(targetTokens);
+      if (dropped <= 0) return false;
+      trimmedCount += dropped;
+      trimNotice = `注：较早的 ${trimmedCount} 条历史消息已因上下文压缩省略。`;
+      return true;
+    };
+
+    const prepareMessages = async (mode?: "overflow"): Promise<ModelMessage[]> => {
+      if (context && historyMessages.length > limits.maxHistoryMessages) {
+        await runCompaction("messages");
+      }
+      let messages = rebuildMessages();
+      let tokens = estimateMessagesTokens(messages) + toolsTokens;
+      let attempts = 0;
+      if (mode === "overflow") {
+        const currentTokens = estimateMessagesTokens(rebuildMessages()) + toolsTokens;
+        const keep = Math.max(
+          200,
+          Math.min(Math.floor(currentTokens * 0.5), Math.floor(limits.compactKeepTokens * 0.5)),
+        );
+        let compacted = await runCompaction("overflow", keep);
+        if (!compacted) compacted = applyFallbackTrim(keep);
+        if (compacted) {
+          messages = rebuildMessages();
+          tokens = estimateMessagesTokens(messages) + toolsTokens;
+        }
+        attempts = 1;
+      }
+      while (tokens > thresholdTokens && attempts < 4) {
+        attempts++;
+        let compacted = await runCompaction("tokens", limits.compactKeepTokens);
+        if (!compacted) compacted = applyFallbackTrim(thresholdTokens);
+        if (!compacted) break;
+        messages = rebuildMessages();
+        tokens = estimateMessagesTokens(messages) + toolsTokens;
+      }
+      return messages;
+    };
+
+    const omittedHistoryMessages = () => {
+      const present = new Set(historyMessages.map((m) => m.id));
+      const compactedOut = session.messages.filter((m) => !present.has(m.id)).length;
+      const built = buildModelMessages(promptSegments, historyMessages, { maxHistoryMessages: limits.maxHistoryMessages });
+      return compactedOut + built.omittedCount;
+    };
+
+    const toolCtx: ToolExecutionContext = { sessionId: session.id, agentId, channel, signal: loopSignal };
 
     let tools: ToolSpec[] = [];
     if (this.#opts.tool) {
@@ -162,32 +279,70 @@ export class TurnRunner {
 
     let totalToolCalls = 0;
     let iteration = 0;
+    let overflowRetries = 0;
+    let noProgressStreak = 0;
+    let stopReason: StopReason | undefined;
     const repeatCounts = new Map<string, number>();
+    const seenProgressKeys = new Set<string>();
 
-    for (; iteration < limits.maxIterations; iteration++) {
+    while (iteration < limits.maxIterations) {
       checkTurn();
-      // 边界：输入 token 预算不够时先丢最老的历史组；仍超限直接中止
+      if (softExpired()) {
+        stopReason = "timeout";
+        break;
+      }
+      iteration++;
+
+      let messages = await prepareMessages();
       messages = fitMessagesToBudget(messages, toolsTokens, limits.maxInputTokens);
-      const inputTokens = estimateMessagesTokens(messages) + toolsTokens;
+      let inputTokens = estimateMessagesTokens(messages) + toolsTokens;
       if (inputTokens > limits.maxInputTokens) {
         attachPartial(new Error(`input token budget exceeded (estimated ${inputTokens} > ${limits.maxInputTokens})`));
       }
       this.#hooks.beforeModel?.(messages);
 
-      let result: { text: string; toolCalls: ToolCall[]; usage?: TokenUsage };
-      try {
-        result = await this.#callModel({
-          messages,
-          tools,
-          limits,
-          turnSignal,
-          timeoutSignal,
-          signal,
-          checkTurn,
-          onDelta,
-        });
-      } catch (err) {
-        attachPartial(err);
+      let result: { text: string; toolCalls: ToolCall[]; usage?: TokenUsage } | undefined;
+      while (true) {
+        try {
+          result = await this.#callModel({
+            messages,
+            tools,
+            limits,
+            turnSignal: loopSignal,
+            timeoutSignal: hardTimeoutSignal,
+            signal,
+            checkTurn,
+            onDelta,
+          });
+          break;
+        } catch (err) {
+          const error = err instanceof Error ? err : new Error(String(err));
+          if (isContextOverflowError(error) && overflowRetries < limits.maxContextOverflowRetries) {
+            overflowRetries++;
+            logger?.warn("context overflow, compacting and retrying", {
+              sessionId: session.id,
+              retry: overflowRetries,
+              error: error.message,
+            });
+            messages = await prepareMessages("overflow");
+            messages = fitMessagesToBudget(messages, toolsTokens, limits.maxInputTokens);
+            inputTokens = estimateMessagesTokens(messages) + toolsTokens;
+            if (inputTokens > limits.maxInputTokens) {
+              attachPartial(new Error(`input token budget exceeded (estimated ${inputTokens} > ${limits.maxInputTokens})`));
+            }
+            this.#hooks.beforeModel?.(messages);
+            continue;
+          }
+          if (softExpired()) {
+            stopReason = "timeout";
+            break;
+          }
+          attachPartial(err);
+        }
+      }
+      if (!result) {
+        if (stopReason === "timeout") break;
+        throw new Error("model call failed");
       }
       if (result.usage) addUsage(usage, result.usage);
 
@@ -203,7 +358,7 @@ export class TurnRunner {
           createdAt: Date.now(),
         };
         produced.push(assistant);
-        return { text, messages: produced, usage, iterations: iteration + 1, omittedHistoryMessages };
+        return { text, messages: produced, usage, iterations: iteration, omittedHistoryMessages: omittedHistoryMessages() };
       }
 
       const assistantParts: ContentPart[] = [];
@@ -218,10 +373,12 @@ export class TurnRunner {
         content: assistantParts,
         createdAt: Date.now(),
       };
-      messages.push({ role: "assistant", content: text, toolCalls });
 
       // 重复调用与配额预判，保证顺序确定
       const signatures = toolCalls.map((call) => toolSignature(call));
+      const progressKeys = toolCalls.map((call) => progressSignature(call));
+      const hasNewProgressKey = progressKeys.some((key) => !seenProgressKeys.has(key));
+      for (const key of progressKeys) seenProgressKeys.add(key);
       const results = await mapLimit(toolCalls, limits.maxToolParallel, async (call, index) => {
         const startedAt = Date.now();
         safeCall(() => onToolStart?.(call));
@@ -253,7 +410,7 @@ export class TurnRunner {
           } else if (!this.#opts.tool) {
             result = errorToolResult(call, `工具服务未接入：${call.name}`);
           } else {
-            result = await executeToolWithTimeout(this.#opts.tool, call, toolCtx, limits.toolTimeoutMs, turnSignal);
+            result = await executeToolWithTimeout(this.#opts.tool, call, toolCtx, limits.toolTimeoutMs, loopSignal);
           }
         }
         const durationMs = Date.now() - startedAt;
@@ -264,12 +421,18 @@ export class TurnRunner {
       checkTurn();
       // 工具全部执行完再写入 produced，避免失败时留下没有对应 tool_result 的 assistant tool_call
       produced.push(assistant);
+      historyMessages.push(assistant);
 
       for (let i = 0; i < toolCalls.length; i++) {
         const call = toolCalls[i];
         const result = results[i];
         this.#hooks.afterTool?.(call, result.output);
-        const outputText = truncateText(stringifyOutput(result.output), limits.maxToolResultChars);
+        const rawOutput = stringifyOutput(result.output);
+        let outputText = rawOutput;
+        if (rawOutput.length > limits.maxToolResultChars) {
+          const savedPath = await saveToolOutput(toolOutputDir, session.id, call.id, rawOutput);
+          outputText = truncateToolOutput(rawOutput, limits.maxToolResultChars, savedPath);
+        }
         const toolMessage: Message = {
           id: newId("msg"),
           sessionId: session.id,
@@ -278,48 +441,64 @@ export class TurnRunner {
             type: "tool_result",
             callId: call.id,
             name: call.name,
-            output: result.isError ? outputText : truncateText(stringifyOutput(result.output), limits.maxToolResultChars),
+            output: outputText,
             isError: result.isError,
           }],
           createdAt: Date.now(),
         };
         produced.push(toolMessage);
-        messages.push({
-          role: "tool",
-          content: result.isError ? `error: ${outputText}` : outputText,
-          toolCallId: call.id,
-          name: call.name,
-        });
+        historyMessages.push(toolMessage);
+      }
+
+      const anySuccess = results.some((r) => !r.isError);
+      if (hasNewProgressKey && anySuccess) noProgressStreak = 0;
+      else noProgressStreak++;
+
+      if (softExpired()) {
+        stopReason = "timeout";
+        break;
+      }
+      if (noProgressStreak >= limits.maxNoProgressIterations) {
+        stopReason = "noProgress";
+        break;
       }
     }
+    if (!stopReason) stopReason = "maxIterations";
 
-    // 达到模型调用轮数上限：不再提供工具，追加一次收尾请求让模型基于已有进展给出结论，
+    // 到达迭代上限、无进展或软超时：不再提供工具，追加一次收尾请求让模型基于已有进展给出结论，
     // 避免直接抛错把整轮已执行的步骤和上下文全部丢掉。
-    const fallbackText = `已达到单回合最大模型调用次数（${limits.maxIterations}），本轮已停止继续调用工具；已执行的步骤已保留。`;
+    const reasonText = stopReason === "maxIterations"
+      ? `已达到单回合最大模型调用次数（${limits.maxIterations}）`
+      : stopReason === "noProgress"
+        ? `检测到连续 ${limits.maxNoProgressIterations} 轮没有新进展（重复或失败的工具调用）`
+        : `已接近单回合超时（${limits.turnTimeoutMs}ms），剩余时间用于收尾`;
+    const fallbackText = `${reasonText}，本轮已停止继续调用工具；已执行的步骤已保留。`;
     let wrapText = "";
-    let iterations = limits.maxIterations;
+    let iterations = iteration;
     try {
-      messages.push({
+      let wrapMessages = rebuildMessages();
+      wrapMessages = fitMessagesToBudget(wrapMessages, 0, limits.maxInputTokens);
+      wrapMessages.push({
         role: "system",
-        content: `已达到单回合最大模型调用次数（${limits.maxIterations}）。不要再调用工具，请基于已完成的步骤直接给出结论；如果任务未完成，说明已经完成什么、还差什么。`,
+        content: `${reasonText}。不要再调用工具，请基于已完成的步骤直接给出结论；如果任务未完成，说明已经完成什么、还差什么。`,
       });
       const wrap = await this.#callModel({
-        messages,
+        messages: wrapMessages,
         tools: [],
         limits,
-        turnSignal,
-        timeoutSignal,
+        turnSignal: hardTurnSignal,
+        timeoutSignal: hardTurnSignal,
         signal,
         checkTurn,
         onDelta,
       });
       if (wrap.usage) addUsage(usage, wrap.usage);
       wrapText = wrap.text.trim() || fallbackText;
-      iterations = limits.maxIterations + 1;
+      iterations = iteration + 1;
     } catch (err) {
-      if (signal?.aborted || timeoutSignal.aborted) attachPartial(err);
+      if (signal?.aborted) attachPartial(err);
       const reason = errorText(err);
-      this.#opts.logger?.warn("wrap-up after max iterations failed", { sessionId: session.id, error: reason });
+      this.#opts.logger?.warn("wrap-up failed", { sessionId: session.id, stopReason, error: reason });
       wrapText = `${fallbackText}（收尾总结失败：${reason}）`;
     }
     const finalAssistant: Message = {
@@ -330,7 +509,7 @@ export class TurnRunner {
       createdAt: Date.now(),
     };
     produced.push(finalAssistant);
-    return { text: wrapText, messages: produced, usage, iterations, omittedHistoryMessages };
+    return { text: wrapText, messages: produced, usage, iterations, omittedHistoryMessages: omittedHistoryMessages() };
   }
 
   async #callModel(input: {
@@ -365,7 +544,7 @@ export class TurnRunner {
       };
       try {
         for await (const event of this.#opts.model.chat(request)) {
-          if (signal?.aborted || timeoutSignal.aborted) break;
+          if (signal?.aborted || timeoutSignal.aborted || turnSignal.aborted) break;
           if (event.type === "text_delta") {
             text += event.delta;
             if (text.length > limits.maxOutputChars) {
@@ -389,8 +568,16 @@ export class TurnRunner {
           throw abortErr;
         }
         if (timeoutSignal.aborted) throw new Error(`turn timeout after ${limits.turnTimeoutMs}ms`);
+        if (turnSignal.aborted) throw new SoftTimeoutError();
         failed = err instanceof Error ? err : new Error(String(err));
       }
+      if (signal?.aborted) {
+        const abortErr = new Error("turn aborted");
+        abortErr.name = "AbortError";
+        throw abortErr;
+      }
+      if (timeoutSignal.aborted) throw new Error(`turn timeout after ${limits.turnTimeoutMs}ms`);
+      if (turnSignal.aborted) throw new SoftTimeoutError();
       checkTurn();
 
       if (failed) {
@@ -558,6 +745,45 @@ function groupByUserTurn(history: Message[]): Message[][] {
   return groups;
 }
 
+function mergeSummaries(oldSummary: string | undefined, newSummary: string, maxChars: number): string {
+  const merged = oldSummary ? `${oldSummary}\n${newSummary}` : newSummary;
+  if (merged.length <= maxChars) return merged;
+  const marker = "\n…（摘要过长已截断）…\n";
+  if (marker.length >= maxChars) return merged.slice(0, maxChars);
+  const keep = maxChars - marker.length;
+  const head = Math.ceil(keep * 0.7);
+  const tail = keep - head;
+  return merged.slice(0, head) + marker + (tail > 0 ? merged.slice(merged.length - tail) : "");
+}
+
+async function saveToolOutput(dir: string, sessionId: string, callId: string, text: string): Promise<string | undefined> {
+  try {
+    await mkdir(dir, { recursive: true });
+    const safe = (value: string) => value.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 80) || "x";
+    const file = join(dir, `${safe(sessionId)}-${safe(callId)}-${Date.now()}.txt`);
+    await writeFile(file, text, "utf8");
+    return file;
+  } catch {
+    return undefined;
+  }
+}
+
+function truncateToolOutput(text: string, max: number, savedPath?: string): string {
+  if (text.length <= max) return text;
+  if (savedPath) {
+    const notice = `\n…（已截断，共 ${text.length} 字符，完整输出：${savedPath}）\n`;
+    const keep = max - notice.length;
+    if (keep >= 40) {
+      const head = Math.ceil(keep * 0.6);
+      const tail = keep - head;
+      return text.slice(0, head) + notice + (tail > 0 ? text.slice(text.length - tail) : "");
+    }
+    // 输出上限很小时仍保留完整落盘路径，方便模型按需再读
+    return notice.trim();
+  }
+  return truncateText(text, max);
+}
+
 async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T, index: number) => Promise<R>): Promise<R[]> {
   const results = new Array<R>(items.length);
   let next = 0;
@@ -633,8 +859,28 @@ function toolSignature(call: ToolCall): string {
   return `${call.name}:${args}`;
 }
 
+/** 用于无进展检测的归一化签名：read 只看路径（忽略 offset/limit 等变体重读），其余按精确参数。 */
+function progressSignature(call: ToolCall): string {
+  const name = call.name.toLowerCase();
+  const args = call.arguments && typeof call.arguments === "object"
+    ? (call.arguments as Record<string, unknown>)
+    : {};
+  if (name === "read" || name === "read_file") {
+    const path = args.path ?? args.filePath ?? args.file ?? args.filename ?? "";
+    return `${name}:${String(path)}`;
+  }
+  return toolSignature(call);
+}
+
+function isContextOverflowError(err: Error): boolean {
+  const message = err.message || "";
+  const status = (err as Error & { status?: number }).status;
+  if (status === 413) return true;
+  return /context[_\s-]*(length|window)|maximum context|too many tokens|prompt is too long|reduce the length|context_length_exceeded|token limit|input token budget|max(?:imum)? tokens/i.test(message);
+}
+
 function isRetryableModelError(err: Error): boolean {
-  if (err.name === "AbortError" || err.name === "OutputLimitError") return false;
+  if (err.name === "AbortError" || err.name === "OutputLimitError" || err.name === "SoftTimeoutError") return false;
   const flagged = (err as Error & { retryable?: boolean }).retryable;
   if (typeof flagged === "boolean") return flagged;
   return /timeout|timed out|ECONNRESET|ECONNREFUSED|ETIMEDOUT|ENOTFOUND|fetch failed|socket hang up|HTTP 5\d\d|HTTP 429/i.test(err.message);
@@ -667,6 +913,13 @@ class OutputLimitError extends Error {
   constructor(message: string) {
     super(message);
     this.name = "OutputLimitError";
+  }
+}
+
+class SoftTimeoutError extends Error {
+  constructor() {
+    super("soft timeout");
+    this.name = "SoftTimeoutError";
   }
 }
 

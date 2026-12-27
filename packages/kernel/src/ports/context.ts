@@ -10,6 +10,12 @@ export interface ContextCompactionInput {
   maxMessages: number;
   /** 可用输入 token 预算（估算） */
   maxTokens: number;
+  /** 目标保留最近消息的 token 预算（估算）；设置后按 token 而非仅按条数保留 */
+  keepTokens?: number;
+  /** 是否允许在最后一个用户回合内部切分（保留该用户消息与最近若干步骤） */
+  allowSplitTurn?: boolean;
+  /** 压缩触发原因：历史条数、token 阈值或上下文溢出恢复 */
+  reason?: "messages" | "tokens" | "overflow";
 }
 
 export interface ContextCompaction {

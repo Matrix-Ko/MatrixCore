@@ -12,6 +12,37 @@
 | `--db <路径>` | SQLite 文件路径，不传为内存存储 |
 | `--log-level <级别>` | `debug` / `info` / `warn` / `error`，默认 `info`，日志写 stderr |
 
+## 调整 Agent 参数（limits 子命令）
+
+不启动服务即可查看或修改 Agent 的上下文预算、压缩阈值、超时、工具限制等参数；修改写入持久化文件，重启 `matrixcore.service` 后生效。上层工具可加 `--json` 解析结果。
+
+```bash
+# 查看当前生效参数、默认值与来源（default / derived / file / env）
+node packages/kernel/src/main.ts limits show
+node packages/kernel/src/main.ts limits show --json
+
+# 列出全部可调参数名、默认值和对应环境变量
+node packages/kernel/src/main.ts limits list
+
+# 读取单个参数（key 支持 camelCase、MATRIXCORE_* 环境变量名或别名）
+node packages/kernel/src/main.ts limits get maxInputTokens
+node packages/kernel/src/main.ts limits get compactThresholdPercent --json
+
+# 持久化修改：maxInputTokens / compactThresholdPercent / compactKeepTokens / turnTimeoutMs 等
+node packages/kernel/src/main.ts limits set maxInputTokens 100000
+node packages/kernel/src/main.ts limits set compactThresholdPercent 70
+node packages/kernel/src/main.ts limits set maxToolResultChars 16000
+
+# 删除持久化覆盖 / 清空全部覆盖（reset 需要 --yes）/ 查看文件路径
+node packages/kernel/src/main.ts limits unset maxInputTokens
+node packages/kernel/src/main.ts limits reset --yes
+node packages/kernel/src/main.ts limits path
+```
+
+- 参数文件默认 `~/.config/matrixcore/limits.json`（权限 600），可用 `--limits-file <路径>` 或 `MATRIXCORE_LIMITS_FILE` 指定。
+- 优先级：内置默认值 < 参数文件 < `MATRIXCORE_LIMITS` JSON < 单项 `MATRIXCORE_*` 环境变量；环境变量覆盖时 `limits show` 会标注 `[env]`，`set` 也会提示。
+- 持久化文件只写参数，不包含密钥；`--limits-file` 也方便上层工具为不同实例生成独立配置。
+
 ## 环境变量
 
 模型（OpenAI 兼容网关，如 Matrix Token API）：
@@ -75,10 +106,11 @@ node packages/external/capabilities/reference-gateway/src/server.ts
 # 然后设置 MATRIXCORE_CAPABILITY_BASE_URL=http://127.0.0.1:8797
 ```
 
-上下文摘要压缩（内核外中间件，长会话超过 `maxHistoryMessages` 时触发；失败自动回退内置裁剪）：
+上下文摘要压缩（内核外中间件；历史条数超过 `maxHistoryMessages` 或估算输入 token 超过 `maxInputTokens × compactThresholdPercent%` 时触发，上下文溢出时压缩后重试；失败自动回退内置裁剪）：
 
 ```
 MATRIXCORE_CONTEXT_SUMMARY=extractive   # extractive（默认，零 token）/ llm（复用当前模型）/ off
+MATRIXCORE_TOOL_OUTPUT_DIR=~/.matrixcore/tool-outputs  # 超大工具结果完整落盘目录
 ```
 
 适配器：
@@ -106,16 +138,24 @@ MATRIXCORE_TOOL_TIMEOUT_MS=60000
 MATRIXCORE_MAX_TOOL_RESULT_CHARS=16000
 MATRIXCORE_MAX_REPEATED_TOOL_CALLS=3
 MATRIXCORE_MAX_INPUT_CHARS=32000
-MATRIXCORE_MAX_INPUT_TOKENS=60000
+MATRIXCORE_MAX_INPUT_TOKENS=120000        # 未显式设置时按 min(窗口×0.75, 窗口-最大输出-4096) 推算
+MATRIXCORE_CONTEXT_WINDOW_TOKENS=160000   # 模型上下文窗口，别名 MATRIXCORE_MODEL_CONTEXT_TOKENS
 MATRIXCORE_MAX_OUTPUT_TOKENS=4096
 MATRIXCORE_MAX_OUTPUT_CHARS=64000
 MATRIXCORE_TURN_TIMEOUT_MS=1800000
+MATRIXCORE_WRAPUP_RESERVE_MS=60000        # 回合结束前预留的收尾时间，0 关闭软超时收尾
 MATRIXCORE_MAX_HISTORY_MESSAGES=48
+MATRIXCORE_COMPACT_THRESHOLD_PERCENT=75   # 输入估算 token 达到 maxInputTokens 的百分比时自动压缩
+MATRIXCORE_COMPACT_KEEP_TOKENS=15000      # 自动压缩后保留最近消息的 token 预算
+MATRIXCORE_MAX_NO_PROGRESS_ITERATIONS=8   # 连续多少轮只有重复/失败工具调用时停止并收尾
+MATRIXCORE_MAX_CONTEXT_OVERFLOW_RETRIES=3 # 上下文溢出时压缩后重试次数
 MATRIXCORE_MAX_QUEUE_DEPTH=16
 MATRIXCORE_SHUTDOWN_TIMEOUT_MS=15000
 MATRIXCORE_MAX_MODEL_RETRIES=2
 MATRIXCORE_MODEL_RETRY_DELAY_MS=250
 ```
+
+`MATRIXCORE_CONTEXT_WINDOW_TOKENS` / `MATRIXCORE_MAX_INPUT_TOKENS` 也可用 `limits set` 写入持久化文件；`maxInputTokens` 未显式设置时随窗口自动推算。
 
 工具策略（不配置时默认放行全部工具；策略异常按 fail-closed 拒绝）：
 
@@ -128,6 +168,10 @@ MATRIXCORE_TOOL_DENYLIST=danger.tool
 
 - 模型请求自动带 `stream_options.include_usage`，解析 `usage` 后写入 `turn.finished` 事件的 `usage`、会话 `meta.usage`（累计 prompt/completion/total/cached/reasoning token 与轮数），并输出到 `turn finished` 结构化日志。
 - 历史超过 `MATRIXCORE_MAX_HISTORY_MESSAGES` 时按用户回合整组丢弃最早历史，并追加省略说明；单次请求估算输入 token 超过 `MATRIXCORE_MAX_INPUT_TOKENS` 时先裁历史，仍超限则中止回合。
+- 估算输入 token 超过 `maxInputTokens × compactThresholdPercent%` 时自动压缩：把较早历史（含同一用户回合里较早的工具步骤）摘要成 system 消息，只保留最近约 `compactKeepTokens` 的完整步骤；压缩失败时回退为按整块丢弃最早步骤，不再优先静默截断工具结果。模型返回上下文溢出错误时按 `maxContextOverflowRetries` 压缩后重试。
+- 单个工具结果超过 `maxToolResultChars` 时完整输出落盘到 `MATRIXCORE_TOOL_OUTPUT_DIR`，回写模型的内容只保留首尾摘要与文件路径。
+- 连续 `maxNoProgressIterations` 轮只有重复工具调用（`read` 按路径归一化，忽略 offset/limit 变体重读）或全部失败时停止并进入收尾，避免反复重读耗尽时间。
+- 回合接近 `turnTimeoutMs` 时提前 `wrapUpReserveMs` 触发软超时，停止调用工具并用剩余时间让模型收尾总结；硬超时仍作为最后兜底。
 - 达到 `MATRIXCORE_MAX_ITERATIONS` 时不再直接报错：追加一次不提供工具的收尾模型调用，让模型基于已完成步骤给出结论（或说明还差什么）；收尾调用失败时返回兜底说明。
 - 回合因超时、取消或模型报错而失败时，本轮已产生的助手消息与工具结果仍写入会话历史，下一轮可见。
 - 模型错误仅在「尚未输出任何文本」且错误可重试（429/5xx/超时/网络）时指数退避重试，已流式输出的响应不会重试以免重复内容。
