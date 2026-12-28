@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## 2026-12-28 · 脱敏守卫自身不再含敏感字面量
+
+- 问题：`tests/docs.test.ts` 里把内网地址、个人目录、个人账号名当成正则字面量写在源码中，CHANGELOG 也两处提到该账号；仓库一旦公开，守卫文件本身就会成为泄露源。
+- 修法：守卫里的敏感模式改为由片段运行时拼装（`INTERNAL_HOST`／`PERSONAL_ACCOUNT`），两个断言共用同一份 `SENSITIVE` 列表，匹配语义不变；CHANGELOG 叙述改为「个人账号名」。全仓再扫一遍，除拼装片段外无内网地址、个人目录、个人账号残留（`refs/` 是 `.gitignore` 里的外部参考源码，不入库）。
+- 测试：`npm test` 83 项全过（约 22 秒）。
+
 ## 2026-12-28 · 长期记忆账号不再写死在源码（对外脱敏）
 
 - 问题：`packages/external/capabilities/matrix-memory/src/port.ts` 把个人账号名写成了 `DEFAULT_ACCOUNT`，没配 `MATRIXCORE_MEMORY_ACCOUNT` 时会直接落到它身上；这与 `docs/05-configuration.md` 写的「默认同 matrix-memory 服务的默认账号」也对不上，对外交付还会带出个人信息。
