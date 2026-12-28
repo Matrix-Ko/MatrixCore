@@ -46,11 +46,11 @@ node packages/kernel/src/main.ts limits path
 
 ## 环境变量
 
-模型（OpenAI 兼容网关，如 Matrix Token API）：
+模型（任意 OpenAI 兼容流式网关）：
 
 ```
-MATRIXCORE_MODEL_BASE_URL=http://127.0.0.1:8788/v1
-MATRIXCORE_MODEL_NAME=MatrixFlash
+MATRIXCORE_MODEL_BASE_URL=<模型网关地址>/v1
+MATRIXCORE_MODEL_NAME=<模型名>
 MATRIXCORE_MODEL_API_KEY=<密钥，不写进代码>
 MATRIXCORE_MODEL_TIMEOUT_MS=120000
 MATRIXCORE_MODEL_HEADERS={"X-Extra":"..."}   # 可选
@@ -68,7 +68,7 @@ MATRIXCORE_CAPABILITY_TIMEOUT_MS=30000
 
 ```
 MATRIXCORE_LOCAL_TOOLS=1                 # 1/on/true 开启，默认关闭
-MATRIXCORE_TOOLS_WORKDIR=/home/user  # 工具默认工作目录，默认进程 cwd
+MATRIXCORE_TOOLS_WORKDIR=~  # 工具默认工作目录，默认进程 cwd
 MATRIXCORE_TOOLS_MAX_OUTPUT_CHARS=16000
 MATRIXCORE_TOOLS_SHELL_TIMEOUT_MS=120000
 MATRIXCORE_TOOLS_WEB_TIMEOUT_MS=30000
@@ -83,7 +83,7 @@ MATRIXCORE_WEBSEARCH_ENDPOINT=https://www.bing.com/search?format=rss&count=8&q={
 ```
 MATRIXCORE_MEMORY=1                      # 1/on/true 开启，默认关闭
 MATRIXCORE_MEMORY_BASE_URL=http://127.0.0.1:8791
-MATRIXCORE_MEMORY_ACCOUNT=acct-a       # 账号，默认同 matrix-memory（acct-a）
+MATRIXCORE_MEMORY_ACCOUNT=<账号>          # 账号，默认同 matrix-memory 服务的默认账号
 MATRIXCORE_MEMORY_SCOPE_REF=<agent-id>   # 可选：默认用内核 agentId；填 MatrixBot 侧对应 Agent 的 id 时两边共享 Agent 桶
 MATRIXCORE_MEMORY_SOURCE=matrixcore:agent
 MATRIXCORE_MEMORY_TIMEOUT_MS=8000
@@ -184,8 +184,8 @@ MATRIXCORE_TOOL_DENYLIST=danger.tool
 
 ```bash
 # CLI + 真实模型
-MATRIXCORE_MODEL_BASE_URL=http://127.0.0.1:8788/v1 \
-MATRIXCORE_MODEL_NAME=MatrixFlash \
+MATRIXCORE_MODEL_BASE_URL=<模型网关地址>/v1 \
+MATRIXCORE_MODEL_NAME=<模型名> \
 MATRIXCORE_MODEL_API_KEY="$KEY" \
 node packages/kernel/src/main.ts --log-level warn --db ~/.matrixcore/core.db
 

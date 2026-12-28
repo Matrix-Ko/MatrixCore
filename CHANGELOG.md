@@ -1,5 +1,12 @@
 # CHANGELOG
 
+## 2026-12-28 · 仓库补全与对外可交付整理
+
+- 新增 `LICENSE`（MIT），新增 `docs/06-install.md`（安装、systemd 常驻、接口验证）、`docs/07-features.md`（特性事实表与已知缺口）、`examples/tool-demo.ts`（不联网可跑的最小示例：内核 + 自定义适配器 + 假模型 + 工具端口，输出 `回复：结果是 {"sum":5}`）。
+- 重写 `README.md`：修正过期测试数（59 → 81）、补文档索引表、许可证段、快速开始去掉内部路径与内网地址。
+- 文档脱敏：`docs/05-configuration.md`、`deploy/matrixcore.env.example` 里的内网网关地址、个人目录、内部网关/模型名替换为占位；模板默认值与 `limits list` 对齐（`MAX_INPUT_TOKENS` 60000→120000、`MAX_MODEL_RETRIES` 2→4）。
+- 新增 `tests/docs.test.ts`（3 项）：校验 README 引用的仓库路径都存在、四类交付文件齐全、公开文档不含内网地址与个人目录。测试总数 78 → 81，全部通过。
+
 ## 2026-12-27 · 输出被长度上限截断时自动续写
 
 - 修复模型回复因输出 token 上限被截断（`stopReason=length`）时被当成完整答复直接发给用户的问题：Runner 新增续写循环，正文有内容就追加 assistant 消息 + 续写提示让模型从断点接着写并拼接，工具调用参数被截断时要求重新完整输出该次调用；正文为空（思考吃光输出预算）时把 `maxOutputTokens` 翻倍重试（最多 8 倍）。新增边界项 `maxOutputContinuations`（默认 2，0 关闭，环境变量 `MATRIXCORE_MAX_OUTPUT_CONTINUATIONS`）。
