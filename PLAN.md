@@ -2,6 +2,8 @@
 
 版本 v0.3 · 2026-12-28
 
+> 说明：本文件的 v0.3 是**计划文档版本**（随里程碑 M0–M8 递增）；对外发布用的包版本以 `package.json` 为准，当前统一为 `0.1.0`。
+
 ## 1. 目标与边界
 
 MatrixCore 是 MatrixBot 的专用 Agent，以独立进程运行的微内核形态存在，负责内核本身的设计与实现。
@@ -147,7 +149,7 @@ matrixcore/
 - 迭代上限放宽并保留失败现场：`maxIterations` 256、`maxToolCalls` 512、`turnTimeoutMs` 1800s；到上限追加不带工具的收尾调用，失败现场照常落库
 - 思考过程透传（`outbound.reasoning`、`outbound.message.reasoning`、`stopReason`）；空最终响应自动重试，不再写入空助手消息；`tool.started` 带 `args`、`tool.finished` 带 `preview`
 - 模型网关连接失败原因透出（`normalizeError` 拼 `cause`），默认重试 4 次 / 1000ms
-- 测试数到 81，全部通过（约 35 秒）；交付物补齐 LICENSE、`docs/06-install.md`、`docs/07-features.md`、`examples/tool-demo.ts`、`tests/docs.test.ts`
+- 测试数到 81，全部通过（约 25 秒）；交付物补齐 LICENSE、`docs/06-install.md`、`docs/07-features.md`、`examples/tool-demo.ts`、`tests/docs.test.ts`
 
 ## 5. 剩余阻塞项
 

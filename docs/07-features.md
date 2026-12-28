@@ -18,7 +18,7 @@ MatrixCore 是一个零第三方运行时依赖、用 TypeScript + Node.js 24 �
 6. 端口接口（只有接口，无实现）：`ModelPort`、`ToolPort`、`PromptPort`、`PolicyPort`（策略）、`ContextPort`、`StorePort`、`ProtocolAdapter`
 7. 生命周期：配置加载、健康检查、优雅退出、结构化 JSON 日志
 
-内核规模：`packages/kernel/src` 18 个文件、约 3000 行；全仓库 TypeScript 约 8700 行（含测试）。
+内核规模：`packages/kernel/src` 18 个文件、约 3000 行；全仓库 TypeScript 约 8800 行（含测试）。
 
 不放内核的：skills 实现、MCP 客户端、模型供应商 SDK、业务服务（微信/邮件/待办/看板等）、界面渲染、通道格式化。
 
@@ -43,14 +43,14 @@ MatrixCore 是一个零第三方运行时依赖、用 TypeScript + Node.js 24 �
 
 ## 可验证的数据（本机实测）
 
-- 测试：`npm test` → 81 项全通过，约 35 秒（`node:test`，无外部依赖）。
+- 测试：`npm test` → 81 项全通过，约 25 秒（`node:test`，无外部依赖）。
 - 类型检查：`npm run typecheck` 需本机装 TypeScript；当前机器未装，未跑通（见「已知缺口」）。
 - 真实模型冒烟：曾用 OpenAI 兼容网关做过流式冒烟与工具调用端到端验证，过程记录见 `CHANGELOG.md`。
 - 运行实例：本机 systemd 用户服务 `matrixcore.service`，`/health` 返回 `{"status":"ok","version":"0.1.0",...}`。
 
 ## 当前版本与状态
 
-- 版本号：`0.1.0`（`package.json` 三处均为 0.1.0）
+- 版本号：`0.1.0`（根目录与全部 8 个子包的 `package.json` 共 9 处均为 0.1.0；`PLAN.md` 顶部的 v0.3 是计划文档版本，不是包版本）
 - 里程碑：M0-M8 全部标记完成（见 README「进度」）
 - planned 未做：见根目录 `PLAN.md`「5. 剩余阻塞项」
 

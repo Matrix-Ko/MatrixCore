@@ -27,7 +27,21 @@ test("必要交付文件存在：LICENSE、安装文档、特性文档、示例"
 });
 
 test("公开文档不泄露内网地址与个人目录", () => {
-  const files = ["README.md", "docs/05-configuration.md", "docs/06-install.md", "docs/07-features.md", "deploy/matrixcore.env.example"];
+  const files = [
+    "README.md",
+    "PLAN.md",
+    "CHANGELOG.md",
+    "docs/01-opencode-core.md",
+    "docs/02-hermes-core.md",
+    "docs/03-architecture.md",
+    "docs/04-protocol.md",
+    "docs/05-configuration.md",
+    "docs/06-install.md",
+    "docs/07-features.md",
+    "deploy/matrixcore.env.example",
+    "deploy/matrixcore.service",
+    "scripts/run.sh",
+  ];
   const patterns = [/100\.67\.112\.65/, /192\.168\.\d+\.\d+/, /\/home\/acct-a/];
   for (const f of files) {
     const text = readFileSync(resolve(root, f), "utf8");

@@ -27,7 +27,7 @@ npm start
 ### 2. 跑测试
 
 ```bash
-npm test          # node:test，当前 81 项全部通过，约 35 秒
+npm test          # node:test，当前 81 项全部通过，约 25 秒
 npm run typecheck # 需要本机有 typescript
 ```
 

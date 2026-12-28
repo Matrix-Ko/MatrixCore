@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## 2026-12-28 · 文档口径与脱敏回归范围补齐
+
+- `docs.test.ts` 的「公开文档不泄露内网地址与个人目录」扫描范围从 5 个文件扩到 13 个：补上 `PLAN.md`、`CHANGELOG.md`、`docs/01`–`docs/04`、`deploy/matrixcore.service`、`scripts/run.sh`。全量扫描无命中。
+- 澄清版本口径：`PLAN.md` 顶部加说明，v0.3 是计划文档版本，包版本以 `package.json` 为准；`docs/07-features.md` 把「`package.json` 三处均为 0.1.0」改成实测的 9 处（根目录 + 8 个子包）。
+- 测试耗时按实测口径更正：81 项全跑约 25 秒（此前写 35 秒），改 `README.md` / `PLAN.md` / `docs/06-install.md` / `docs/07-features.md` 四处。
+
 ## 2026-12-28 · 仓库补全与对外可交付整理
 
 - 新增 `LICENSE`（MIT），新增 `docs/06-install.md`（安装、systemd 常驻、接口验证）、`docs/07-features.md`（特性事实表与已知缺口）、`examples/tool-demo.ts`（不联网可跑的最小示例：内核 + 自定义适配器 + 假模型 + 工具端口，输出 `回复：结果是 {"sum":5}`）。

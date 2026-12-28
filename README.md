@@ -32,7 +32,7 @@ node packages/kernel/src/main.ts --log-level warn --db ~/.matrixcore/core.db
 - M6 扩展能力：完成。工具开始/结束进度事件（`tool.started` / `tool.finished`，HTTP SSE 透传）、上下文摘要压缩中间件（extractive / llm 可配，失败回退内置裁剪）、外部能力网关参考实现（`/prompt`、`/tools`、`/tools/execute` + 演示工具）。
 - M7 本地 Agent 工具：完成。内核外 `local-tools` 包接入 OpenCode 同类工具（read / write / edit / patch / shell / bash / glob / grep / webfetch / websearch / todowrite / skill / subagent），`MATRIXCORE_LOCAL_TOOLS=1` 开启，可与能力网关组合按工具名路由。
 - M8 长期记忆接口：完成。内核外 `matrix-memory` 包通过 `ToolPort` 接入 MatrixBot 共用的长期记忆服务（9 个 `memory_*` 工具，默认 Agent 桶，`MATRIXCORE_MEMORY=1` 开启），与 MatrixBot 的长期记忆目录及 `MEMORY` / `MEMORY_READ` / `RULE` 协议共用同一份账号记忆。
-- 测试：81 项 `node:test` 全部通过（约 35 秒）；已用真实 OpenAI 兼容网关做过流式冒烟，并通过参考能力网关、本地工具与长期记忆工具完成真实模型调用工具的端到端验证。
+- 测试：81 项 `node:test` 全部通过（约 25 秒）；已用真实 OpenAI 兼容网关做过流式冒烟，并通过参考能力网关、本地工具与长期记忆工具完成真实模型调用工具的端到端验证。
 
 ## 目录
 
