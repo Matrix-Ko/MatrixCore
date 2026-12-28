@@ -45,7 +45,7 @@ MatrixCore 是一个零第三方运行时依赖、用 TypeScript + Node.js 24 �
 
 - 测试：`npm test` → 81 项全通过，约 35 秒（`node:test`，无外部依赖）。
 - 类型检查：`npm run typecheck` 需本机装 TypeScript；当前机器未装，未跑通（见「已知缺口」）。
-- 真实模型冒烟：曾用内部 OpenAI 兼容网关（模型名见 `CHANGELOG.md`）做过流式冒烟与工具调用端到端验证，记录在 `PLAN.md` / `CHANGELOG.md`。
+- 真实模型冒烟：曾用 OpenAI 兼容网关做过流式冒烟与工具调用端到端验证，过程记录见 `CHANGELOG.md`。
 - 运行实例：本机 systemd 用户服务 `matrixcore.service`，`/health` 返回 `{"status":"ok","version":"0.1.0",...}`。
 
 ## 当前版本与状态
