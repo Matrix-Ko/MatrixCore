@@ -1,5 +1,10 @@
 # CHANGELOG
 
+## 2026-12-28 · 端口口径统一（文档一致性）
+
+- `docs/03-architecture.md` 的端口列表只写了 5 个（`ModelPort` `ToolPort` `PromptPort` `ProtocolAdapter` `StorePort`），漏了代码里已实现的 `PolicyPort` 与 `ContextPort`，与 `docs/07-features.md`「六类端口接口 + 协议适配器」的口径也对不上（端口数量、`ProtocolAdapter` 其实定义在 `protocol/` 不在 `ports/`）。
+- 修法：两份文档统一成「六类端口（`ModelPort`/`ToolPort`/`PromptPort`/`PolicyPort`/`ContextPort`/`StorePort`）+ `ProtocolAdapter`（定义在 `protocol/`）」，只改文档不动代码。`npm test` 仍 81 项全过（约 20 秒）。
+
 ## 2026-12-28 · 类型检查跑通，修掉测试里的假模型类型错误
 
 - 临时在仓库外装 `typescript@5.9.3` + `@types/node@24` 跑 `tsc -p tsconfig.json`（strict、`erasableSyntaxOnly`），一开始报 1 处错：`tests/cli-e2e.test.ts` 里内联假模型 `chat()` 推断出的 `type` 是 `string`，收窄不到 `ModelEvent` 联合类型。
