@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
 
@@ -47,6 +47,28 @@ test("公开文档不泄露内网地址与个人目录", () => {
     const text = readFileSync(resolve(root, f), "utf8");
     for (const p of patterns) {
       assert.equal(p.test(text), false, `${f} 命中敏感模式 ${p}`);
+    }
+  }
+});
+
+test("源码不写死个人账号、内网地址与个人目录", () => {
+  // 账号要从配置/环境变量来：源码里不写死具体账号，避免对外交付带出个人信息
+  const patterns = [/100\.67\.112\.65/, /192\.168\.\d+\.\d+/, /\/home\/acct-a/, /"acct-a"|'acct-a'/];
+  const walk = (dir: string): string[] => {
+    const out: string[] = [];
+    for (const e of readdirSync(dir, { withFileTypes: true })) {
+      const full = resolve(dir, e.name);
+      if (e.isDirectory()) out.push(...walk(full));
+      else if (/\.(ts|json)$/.test(e.name)) out.push(full);
+    }
+    return out;
+  };
+  const files = walk(resolve(root, "packages"));
+  assert.ok(files.length > 0);
+  for (const f of files) {
+    const text = readFileSync(f, "utf8");
+    for (const p of patterns) {
+      assert.equal(p.test(text), false, `${f.replace(root + "/", "")} 命中敏感模式 ${p}`);
     }
   }
 });

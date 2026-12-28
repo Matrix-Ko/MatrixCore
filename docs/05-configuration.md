@@ -83,7 +83,7 @@ MATRIXCORE_WEBSEARCH_ENDPOINT=https://www.bing.com/search?format=rss&count=8&q={
 ```
 MATRIXCORE_MEMORY=1                      # 1/on/true 开启，默认关闭
 MATRIXCORE_MEMORY_BASE_URL=http://127.0.0.1:8791
-MATRIXCORE_MEMORY_ACCOUNT=<账号>          # 账号，默认同 matrix-memory 服务的默认账号
+MATRIXCORE_MEMORY_ACCOUNT=<账号>          # 账号；不配就不传 account，由 matrix-memory 服务用自己的默认账号
 MATRIXCORE_MEMORY_SCOPE_REF=<agent-id>   # 可选：默认用内核 agentId；填 MatrixBot 侧对应 Agent 的 id 时两边共享 Agent 桶
 MATRIXCORE_MEMORY_SOURCE=matrixcore:agent
 MATRIXCORE_MEMORY_TIMEOUT_MS=8000

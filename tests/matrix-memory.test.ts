@@ -134,7 +134,7 @@ test("记忆工具：memory_update / memory_delete 走 PATCH 与 DELETE", async 
     }
     return { status: 404, json: { ok: false, error: "not found" } };
   }, async (baseUrl, calls) => {
-    const port = new MatrixMemoryToolPort({ baseUrl });
+    const port = new MatrixMemoryToolPort({ baseUrl, account: "acct-a" });
     const upd = await port.execute(call("memory_update", { id: "e9", content: "改后内容", kind: "fact", importance: 5 }), ctx);
     assert.match(String(upd.output), /"importance": 5/);
     assert.equal(calls[0].method, "PATCH");
@@ -190,8 +190,21 @@ test("记忆工具：环境变量解析与工具开关", () => {
 
   const fallback = createMatrixMemoryToolPort({ MATRIX_MEMORY_URL: "http://127.0.0.1:8791" }, { agentId: "matrixcore" });
   assert.equal(fallback.baseUrl, "http://127.0.0.1:8791");
-  assert.equal(fallback.account, "acct-a");
+  assert.equal(fallback.account, undefined);
   assert.equal(fallback.scopeRef, "matrixcore");
+});
+
+test("记忆工具：未配置账号时不传 account，由服务端默认账号决定", async () => {
+  await withFakeMemory((req) => {
+    if (req.url.pathname === "/v1/stats") return { json: { ok: true, total: 1 } };
+    return { status: 404, json: { ok: false, error: "not found" } };
+  }, async (baseUrl, calls) => {
+    const port = new MatrixMemoryToolPort({ baseUrl });
+    assert.equal(port.account, undefined);
+    const stats = await port.execute(call("memory_stats", {}), ctx);
+    assert.match(String(stats.output), /"total": 1/);
+    assert.equal(calls[0].url.searchParams.get("account"), null);
+  });
 });
 
 test("记忆工具：与本地工具组合后按工具名路由", async () => {

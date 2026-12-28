@@ -3,8 +3,9 @@ import type { ToolExecutionContext, ToolPort, ToolResult } from "../../../../ker
 
 /**
  * MatrixCore 长期记忆工具包（内核外能力包）。
- * 直接调用 MatrixBot 全平台共用的 matrix-memory HTTP 服务（~/matrix-memory，默认 127.0.0.1:8791），
+ * 直接调用 MatrixBot 全平台共用的 matrix-memory HTTP 服务（默认 127.0.0.1:8791），
  * 与 MatrixBot 的长期记忆目录、MEMORY / MEMORY_READ / RULE 协议读写同一份账号记忆。
+ * 账号不写死：按 MATRIXCORE_MEMORY_ACCOUNT 配置传入，不配就不带 account，由服务端决定默认账号。
  * 通过 ToolPort 接入内核，内核本身不包含任何记忆实现。
  */
 
@@ -25,14 +26,14 @@ interface HandlerResult {
 type ToolHandler = (call: ToolCall, args: Record<string, any>, ctx: ToolExecutionContext) => Promise<HandlerResult> | HandlerResult;
 
 const DEFAULT_BASE_URL = "http://127.0.0.1:8791";
-const DEFAULT_ACCOUNT = "acct-a";
 const DEFAULT_TIMEOUT_MS = 8_000;
 const KINDS = ["fact", "preference", "rule", "project", "person"];
 const SCOPES = ["global", "project", "agent"];
 
 export class MatrixMemoryToolPort implements ToolPort {
   readonly baseUrl: string;
-  readonly account: string;
+  /** 账号；不配置时不传 account，由 matrix-memory 服务用自己的默认账号 */
+  readonly account?: string;
   readonly scopeRef?: string;
   readonly source: string;
   readonly timeoutMs: number;
@@ -41,7 +42,7 @@ export class MatrixMemoryToolPort implements ToolPort {
 
   constructor(opts: MatrixMemoryOptions = {}) {
     this.baseUrl = (opts.baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, "");
-    this.account = (opts.account ?? DEFAULT_ACCOUNT).trim() || DEFAULT_ACCOUNT;
+    this.account = opts.account?.trim() || undefined;
     this.scopeRef = opts.scopeRef?.trim() || undefined;
     this.source = opts.source?.trim() || "matrixcore:agent";
     this.timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
@@ -403,7 +404,7 @@ export function createMatrixMemoryToolPort(
   return new MatrixMemoryToolPort({
     ...opts,
     baseUrl: opts.baseUrl ?? env.MATRIXCORE_MEMORY_BASE_URL ?? env.MATRIX_MEMORY_URL ?? DEFAULT_BASE_URL,
-    account: opts.account ?? env.MATRIXCORE_MEMORY_ACCOUNT ?? env.MATRIX_MEMORY_ACCOUNT ?? DEFAULT_ACCOUNT,
+    account: opts.account ?? env.MATRIXCORE_MEMORY_ACCOUNT ?? env.MATRIX_MEMORY_ACCOUNT,
     scopeRef,
     source: opts.source ?? env.MATRIXCORE_MEMORY_SOURCE,
     timeoutMs: opts.timeoutMs ?? intEnv("MATRIXCORE_MEMORY_TIMEOUT_MS"),

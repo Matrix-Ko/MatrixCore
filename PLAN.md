@@ -149,7 +149,7 @@ matrixcore/
 - 迭代上限放宽并保留失败现场：`maxIterations` 256、`maxToolCalls` 512、`turnTimeoutMs` 1800s；到上限追加不带工具的收尾调用，失败现场照常落库
 - 思考过程透传（`outbound.reasoning`、`outbound.message.reasoning`、`stopReason`）；空最终响应自动重试，不再写入空助手消息；`tool.started` 带 `args`、`tool.finished` 带 `preview`
 - 模型网关连接失败原因透出（`normalizeError` 拼 `cause`），默认重试 4 次 / 1000ms
-- 测试数到 81，全部通过（约 25 秒）；交付物补齐 LICENSE、`docs/06-install.md`、`docs/07-features.md`、`examples/tool-demo.ts`、`tests/docs.test.ts`
+- 测试数到 83，全部通过（约 25 秒）；交付物补齐 LICENSE、`docs/06-install.md`、`docs/07-features.md`、`examples/tool-demo.ts`、`tests/docs.test.ts`
 
 ## 5. 剩余阻塞项
 

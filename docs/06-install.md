@@ -27,7 +27,7 @@ npm start
 ### 2. 跑测试
 
 ```bash
-npm test          # node:test，当前 81 项全部通过，约 25 秒
+npm test          # node:test，当前 83 项全部通过，约 25 秒
 npm run typecheck # 先 npm i --no-save typescript@5 @types/node@24（不进依赖）
 ```
 
