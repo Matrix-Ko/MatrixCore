@@ -1,6 +1,6 @@
 # MatrixCore 开发计划
 
-版本 v0.2 · 2026-12-24
+版本 v0.3 · 2026-12-28
 
 ## 1. 目标与边界
 
@@ -45,20 +45,25 @@ matrixcore/
       model/           统一消息模型：Event Session Channel Message
       bus/             事件总线
       session/         会话表与通道索引
-      ports/           ModelPort / ToolPort / PromptPort / StorePort
-      runtime/         阶段化回合循环
+      ports/           ModelPort / ToolPort / PromptPort / PolicyPort / ContextPort / StorePort
+      runtime/         阶段化回合循环（limits.ts 边界与 runner.ts）
       store/           SQLite 持久化
       protocol/        协议适配器接口与注册表
       lifecycle/       日志
       kernel.ts        编排、调度、健康检查、取消、优雅退出
       main.ts          进程入口
     external/
-      providers/openai-compatible/  OpenAI 兼容流式模型接入
-      capabilities/http-client/     外部能力网关 HTTP 客户端
+      providers/openai-compatible/   OpenAI 兼容流式模型接入
+      capabilities/http-client/      外部能力网关 HTTP 客户端
+      capabilities/local-tools/      本地 Agent 工具包
+      capabilities/matrix-memory/    长期记忆工具包
+      capabilities/reference-gateway/ 能力网关参考实现
+      context/summarizer/            上下文摘要压缩中间件
     protocol-adapters/
       cli/             本地交互/调试适配器
       http/            通用 HTTP 桥接协议（POST + SSE）
       matrixbot/       MatrixBot 协议适配器
+  examples/            最小可运行示例（不联网）
   tests/
   docs/
   deploy/
@@ -75,7 +80,7 @@ matrixcore/
 
 ### M1 · Agent 运行循环 · 已完成
 
-- `ModelPort` 流式接口与 OpenAI 兼容 Provider（Matrix Token API 实测通过）
+- `ModelPort` 流式接口与 OpenAI 兼容 Provider（已用 OpenAI 兼容网关实测通过）
 - 会话上下文拼装、`PromptPort` 分段注入、流式增量事件
 - `ToolPort` 工具调用协议与循环上限保护
 - 验收：不带内置工具完成多轮对话并保持会话；工具调用与结果回写测试通过。
@@ -99,7 +104,7 @@ matrixcore/
 - SQLite 持久化与重启恢复
 - 工具异常兜底、最大迭代保护、模型超时、回合取消
 - HTTP 限流、鉴权、健康检查
-- 端到端测试（18 项）与 systemd/启动脚本模板
+- 端到端测试与 systemd/启动脚本模板
 - 验收：重启后会话续上，测试全部通过。
 
 ### M5 · 效率、稳定与 Harness 边界 · 已完成
@@ -112,7 +117,7 @@ matrixcore/
 - 输入字符、输出字符、输出 token、单轮/单回合工具配额、会话队列深度、退出超时边界
 - SQLite 版本化迁移（`PRAGMA user_version` + WAL）
 - HTTP 取消接口 `POST /v1/cancel`
-- 测试增至 29 项，真实 Matrix Token API 冒烟验证 usage 计量正常
+- 真实 OpenAI 兼容网关冒烟验证 usage 计量正常
 
 ### M6 · 扩展能力 · 已完成
 
@@ -120,9 +125,32 @@ matrixcore/
 - 上下文摘要压缩中间件：`ExtractiveContextSummarizer` 与 `LlmContextSummarizer`，支持按环境变量切换、失败回退内置裁剪
 - 外部能力网关参考实现：`/health`、`/prompt`、`/tools`、`/tools/execute`、Bearer 鉴权与演示工具
 - 真实模型 + 参考网关端到端验证：模型调用 `add` 工具得到 5，policy 白名单生效，usage 正常计量
-- 测试增至 35 项
+
+### M7 · 本地 Agent 工具 · 已完成
+
+- 内核外 `packages/external/capabilities/local-tools`：`read`、`write`、`edit`、`patch`、`shell`/`bash`、`glob`、`grep`、`webfetch`、`websearch`、`todowrite`、`skill`、`subagent`
+- `CompositeToolPort`：本地工具与能力网关按工具名组合路由
+- `MATRIXCORE_LOCAL_TOOLS=1` 开启，启动日志输出 `localTools` / `gatewayTools`
+
+### M8 · 长期记忆接口 · 已完成
+
+- 内核外 `packages/external/capabilities/matrix-memory`：通过 `ToolPort` 接入 matrix-memory 服务，9 个 `memory_*` 工具，默认 Agent 桶，`MATRIXCORE_MEMORY=1` 开启
+- 与 MatrixBot 的长期记忆目录及 `MEMORY` / `MEMORY_READ` / `RULE` 协议共用同一份账号记忆
+
+### 稳定性与上下文治理（2026-12-27）· 已完成
+
+- 输出截断（`stopReason=length`）自动续写：正文追加续写，工具参数截断要求重出，正文为空时放大输出预算重试（最多 8 倍，`maxOutputContinuations` 默认 2）
+- 上下文自动压缩：输入预算按上下文窗口推算（默认 `maxInputTokens=120000`），达到 75% 阈值触发压缩，`keepTokens`/`allowSplitTurn` 按步骤切分；压缩失败回退整块丢弃；上下文溢出压缩后重试
+- 单个工具结果超过 `maxToolResultChars` 时完整输出落盘（默认 `~/.matrixcore/tool-outputs`），回写模型只保留头尾摘要与文件路径
+- 无进展检测（`maxNoProgressIterations`，`read` 按路径归一化拦截换 offset/limit 的重读）与软超时收尾（`wrapUpReserveMs` 默认 60s）
+- `limits` CLI 子命令：`show/list/get/set/unset/reset/path`，参数文件 `~/.config/matrixcore/limits.json`，优先级 默认值 < 参数文件 < `MATRIXCORE_LIMITS` JSON < 单项环境变量；`--json` 供上层解析
+- 迭代上限放宽并保留失败现场：`maxIterations` 256、`maxToolCalls` 512、`turnTimeoutMs` 1800s；到上限追加不带工具的收尾调用，失败现场照常落库
+- 思考过程透传（`outbound.reasoning`、`outbound.message.reasoning`、`stopReason`）；空最终响应自动重试，不再写入空助手消息；`tool.started` 带 `args`、`tool.finished` 带 `preview`
+- 模型网关连接失败原因透出（`normalizeError` 拼 `cause`），默认重试 4 次 / 1000ms
+- 测试数到 81，全部通过（约 35 秒）；交付物补齐 LICENSE、`docs/06-install.md`、`docs/07-features.md`、`examples/tool-demo.ts`、`tests/docs.test.ts`
 
 ## 5. 剩余阻塞项
 
 - MatrixBot 后端桥接：需 MatrixBot 侧新增 `matrixcore` 后端类型/桥接层（属 MatrixBot 源码改动，当前无改动权限）。
 - 真实业务 skills/MCP：由 MatrixBot 业务侧按 `docs/05-configuration.md` 契约提供网关实现后接入。
+- 类型检查：本机未装 `typescript`，`npm run typecheck` 尚未跑通。

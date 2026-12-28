@@ -13,7 +13,7 @@ npm start         # CLI 回显模式，一行输入一行输出，EOF / Ctrl-C �
 node examples/tool-demo.ts   # 不联网的最小示例：内核 + 自定义工具端口 + 假模型
 
 # CLI + 真实模型（任意 OpenAI 兼容端点）
-MATRIXCORE_MODEL_BASE_URL=http://127.0.0.1:8788/v1 \
+MATRIXCORE_MODEL_BASE_URL=<模型网关地址>/v1 \
 MATRIXCORE_MODEL_NAME=<模型名> \
 MATRIXCORE_MODEL_API_KEY="$KEY" \
 node packages/kernel/src/main.ts --log-level warn --db ~/.matrixcore/core.db

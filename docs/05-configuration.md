@@ -78,7 +78,7 @@ MATRIXCORE_WEBSEARCH_ENDPOINT=https://www.bing.com/search?format=rss&count=8&q={
 
 内置本地工具：`read`、`write`、`edit`、`patch`、`shell`/`bash`、`glob`、`grep`、`webfetch`、`websearch`（Bing RSS）、`todowrite`（按会话保存在内存）、`skill`（读取本地 SKILL.md）、`subagent`（同步子 Agent，不能再派生）。需要审批或白名单时用 `MATRIXCORE_TOOL_ALLOWLIST` / `MATRIXCORE_TOOL_DENYLIST` 约束。
 
-长期记忆工具（内核外的 `packages/external/capabilities/matrix-memory`，对接 MatrixBot 全平台共用的 matrix-memory 服务 `~/matrix-memory`，默认 `127.0.0.1:8791`，和 MatrixBot 的长期记忆目录 / `MEMORY` / `MEMORY_READ` / `RULE` 协议读写同一份账号记忆）：
+长期记忆工具（内核外的 `packages/external/capabilities/matrix-memory`，对接 MatrixBot 全平台共用的 matrix-memory HTTP 服务，默认 `http://127.0.0.1:8791`，和 MatrixBot 的长期记忆目录 / `MEMORY` / `MEMORY_READ` / `RULE` 协议读写同一份账号记忆）：
 
 ```
 MATRIXCORE_MEMORY=1                      # 1/on/true 开启，默认关闭
