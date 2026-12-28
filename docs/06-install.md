@@ -5,7 +5,7 @@
 - Node.js 24+（直接用 Node 运行 `.ts`，不需要构建步骤）
 - 无第三方运行时依赖，`npm install` 不需要跑，也没有依赖要装
 - 可选：SQLite 用 `node:sqlite`，随 Node 内置
-- 可选：`tsc` 仅在需要类型检查时装（`npm i -D typescript`）
+- 可选：类型检查需要 `tsc` 与 Node 类型定义，仅在需要时临时装（不进 `package.json` 依赖，保持零依赖）：`npm i --no-save typescript@5 @types/node@24`
 
 ## 拿到代码
 
@@ -28,7 +28,7 @@ npm start
 
 ```bash
 npm test          # node:test，当前 81 项全部通过，约 25 秒
-npm run typecheck # 需要本机有 typescript
+npm run typecheck # 先 npm i --no-save typescript@5 @types/node@24（不进依赖）
 ```
 
 ### 3. 接真实模型（OpenAI 兼容端点）

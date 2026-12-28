@@ -155,4 +155,4 @@ matrixcore/
 
 - MatrixBot 后端桥接：需 MatrixBot 侧新增 `matrixcore` 后端类型/桥接层（属 MatrixBot 源码改动，当前无改动权限）。
 - 真实业务 skills/MCP：由 MatrixBot 业务侧按 `docs/05-configuration.md` 契约提供网关实现后接入。
-- 类型检查：本机未装 `typescript`，`npm run typecheck` 尚未跑通。
+- 类型检查（已跑通）：临时装 `typescript@5.9.3` + `@types/node@24` 后 `tsc -p tsconfig.json` 零错误；修复 `tests/cli-e2e.test.ts` 假模型未标 `ModelPort`/`ModelEvent` 类型的错误。TypeScript 仍不进依赖（保持零运行时依赖），需要时按 `docs/06-install.md` 临时装。

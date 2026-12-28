@@ -44,7 +44,7 @@ MatrixCore 是一个零第三方运行时依赖、用 TypeScript + Node.js 24 �
 ## 可验证的数据（本机实测）
 
 - 测试：`npm test` → 81 项全通过，约 25 秒（`node:test`，无外部依赖）。
-- 类型检查：`npm run typecheck` 需本机装 TypeScript；当前机器未装，未跑通（见「已知缺口」）。
+- 类型检查：临时装 `typescript@5.9.3` + `@types/node@24` 后 `tsc --noEmit` 零错误（strict 模式，覆盖 `packages/**` 与 `tests/**`）；TypeScript 不进依赖，需要时再装（见 `docs/06-install.md`）。
 - 真实模型冒烟：曾用 OpenAI 兼容网关做过流式冒烟与工具调用端到端验证，过程记录见 `CHANGELOG.md`。
 - 运行实例：本机 systemd 用户服务 `matrixcore.service`，`/health` 返回 `{"status":"ok","version":"0.1.0",...}`。
 
@@ -58,6 +58,6 @@ MatrixCore 是一个零第三方运行时依赖、用 TypeScript + Node.js 24 �
 
 1. MatrixBot 侧把 `matrixcore` 当新后端接入需要 MatrixBot 本体加桥接层（不在本仓库、本 Agent 无 MatrixBot 源码修改权限）。
 2. 真实业务 skills/MCP 需要业务侧按契约提供网关；仓库里的 `reference-gateway` 只有演示工具 `echo`/`time`/`add`。
-3. 本机没装 TypeScript，`npm run typecheck` 没跑过；测试本身不依赖类型检查。
+3. 类型检查跑通了，但 TypeScript 不进依赖：要在干净机器上单独装 `typescript` + `@types/node` 才能跑 `npm run typecheck`（`npm test` 本身不依赖类型检查）。
 4. 没有公开的压测/性能报告，现有只是单机功能与端到端测试。
 5. 测试数已更新为 81 项（新增 3 项文档一致性/脱敏回归测试）。

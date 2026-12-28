@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
+import type { ModelEvent, ModelPort } from "../packages/kernel/src/ports/model.ts";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -45,8 +46,8 @@ test("CLI 适配器：流式输出中途失败时仍显示错误消息", async (
   const output = new PassThrough();
   let out = "";
   output.on("data", (d) => (out += d.toString()));
-  const model = {
-    async *chat() {
+  const model: ModelPort = {
+    async *chat(): AsyncGenerator<ModelEvent> {
       yield { type: "text_delta", delta: "部分输出" };
       yield { type: "error", error: new Error("boom mid-stream") };
     },

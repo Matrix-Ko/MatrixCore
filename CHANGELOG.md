@@ -1,5 +1,12 @@
 # CHANGELOG
 
+## 2026-12-28 · 类型检查跑通，修掉测试里的假模型类型错误
+
+- 临时在仓库外装 `typescript@5.9.3` + `@types/node@24` 跑 `tsc -p tsconfig.json`（strict、`erasableSyntaxOnly`），一开始报 1 处错：`tests/cli-e2e.test.ts` 里内联假模型 `chat()` 推断出的 `type` 是 `string`，收窄不到 `ModelEvent` 联合类型。
+- 修法：给假模型显式标 `ModelPort` 与 `AsyncGenerator<ModelEvent>`，不动任何内核源码。重跑 `tsc --noEmit` 零错误。
+- TypeScript 仍不进依赖，保持零第三方运行时依赖；安装文档写明需要类型检查时用 `npm i --no-save typescript@5 @types/node@24`，跑完删掉 `node_modules` 即回到零依赖状态。
+- `PLAN.md` 的「剩余阻塞项」去掉类型检查一条，`docs/07-features.md` 的实测数据与已知缺口同步更新；`npm test` 仍 81 项全过（约 21 秒）。
+
 ## 2026-12-28 · 文档口径与脱敏回归范围补齐
 
 - `docs.test.ts` 的「公开文档不泄露内网地址与个人目录」扫描范围从 5 个文件扩到 13 个：补上 `PLAN.md`、`CHANGELOG.md`、`docs/01`–`docs/04`、`deploy/matrixcore.service`、`scripts/run.sh`。全量扫描无命中。
