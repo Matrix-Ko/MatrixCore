@@ -9,12 +9,14 @@
 3. Agent 注册表：id、指令、模型引用、能力声明、权限策略引用。Agent 只是配置，不包含循环逻辑。
 4. 会话与回合调度：inbox 队列、插话、取消、持久化、重启恢复。
 5. 回合循环：准入 → 拼上下文 → 调模型 → 调工具 → 收尾，阶段化，每阶段可挂钩子。
-6. 端口接口（只有接口，没有实现）：
+6. 端口接口（只有接口，没有实现，共六类；另加协议适配器）：
    - `ModelPort`：模型调用，流式输出
    - `ToolPort`：工具列表与执行（skills、MCP 全走这里）
    - `PromptPort`：系统提示分段（人设、规范、记忆、技能索引由外部给）
-   - `ProtocolAdapter`：协议接入（MatrixBot、CLI、未来其他协议）
+   - `PolicyPort`：策略闸门（工具白名单/黑名单，异常 fail-closed）
+   - `ContextPort`：上下文压缩与治理中间件
    - `StorePort`：持久化
+   - `ProtocolAdapter`：协议接入（MatrixBot、CLI、未来其他协议，定义在 `protocol/`，不在 `ports/`）
 7. 生命周期：配置加载、健康检查、优雅退出、结构化日志。
 
 ## 回合流程

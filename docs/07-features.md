@@ -15,7 +15,7 @@ MatrixCore 是一个零第三方运行时依赖、用 TypeScript + Node.js 24 �
 3. Agent 注册表（Agent 只是配置，不含循环逻辑）
 4. 会话与回合调度（inbox 队列、插话、取消、持久化、重启恢复）
 5. 回合循环：准入 → 拼上下文 → 调模型 → 调工具 → 收尾，阶段化
-6. 端口接口（只有接口，无实现）：`ModelPort`、`ToolPort`、`PromptPort`、`PolicyPort`（策略）、`ContextPort`、`StorePort`、`ProtocolAdapter`
+6. 端口接口（只有接口，无实现，共六类）：`ModelPort`、`ToolPort`、`PromptPort`、`PolicyPort`（策略）、`ContextPort`、`StorePort`；另有协议适配器接口 `ProtocolAdapter`（定义在 `protocol/`，不在 `ports/`）
 7. 生命周期：配置加载、健康检查、优雅退出、结构化 JSON 日志
 
 内核规模：`packages/kernel/src` 18 个文件、约 3000 行；全仓库 TypeScript 约 8800 行（含测试）。
