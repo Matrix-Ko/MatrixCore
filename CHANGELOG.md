@@ -2,9 +2,9 @@
 
 ## 2026-12-28 · 长期记忆账号不再写死在源码（对外脱敏）
 
-- 问题：`packages/external/capabilities/matrix-memory/src/port.ts` 把个人账号 `acct-a` 写成了 `DEFAULT_ACCOUNT`，没配 `MATRIXCORE_MEMORY_ACCOUNT` 时会直接落到它身上；这与 `docs/05-configuration.md` 写的「默认同 matrix-memory 服务的默认账号」也对不上，对外交付还会带出个人信息。
+- 问题：`packages/external/capabilities/matrix-memory/src/port.ts` 把个人账号名写成了 `DEFAULT_ACCOUNT`，没配 `MATRIXCORE_MEMORY_ACCOUNT` 时会直接落到它身上；这与 `docs/05-configuration.md` 写的「默认同 matrix-memory 服务的默认账号」也对不上，对外交付还会带出个人信息。
 - 修法：删掉 `DEFAULT_ACCOUNT`，`account` 改为可选——配了 `MATRIXCORE_MEMORY_ACCOUNT`/`MATRIX_MEMORY_ACCOUNT` 就传，没配就不带 `account` 参数，由 matrix-memory 服务用自己的默认账号决定；本机部署在 `~/.config/matrixcore/env` 里本来就显式配了账号，线上行为不变。记忆包文件头注释里的个人目录 `~/matrix-memory` 一并去掉，配置文档的账号说明改准确。
-- 测试：`tests/matrix-memory.test.ts` 里的 `acct-a` 换成中性账号名 `acct-a`，新增 1 项「未配置账号时不传 account」；`tests/docs.test.ts` 新增 1 项源码脱敏回归，扫 `packages/**` 下全部 `.ts`/`.json`，禁止内网地址、个人目录和个人账号字面量。测试总数 81 → 83，全部通过。
+- 测试：`tests/matrix-memory.test.ts` 里的个人账号名换成中性账号名 `acct-a`，新增 1 项「未配置账号时不传 account」；`tests/docs.test.ts` 新增 1 项源码脱敏回归，扫 `packages/**` 下全部 `.ts`/`.json`，禁止内网地址、个人目录和个人账号字面量。测试总数 81 → 83，全部通过。
 
 ## 2026-12-28 · 端口口径统一（文档一致性）
 

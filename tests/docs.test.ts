@@ -6,6 +6,16 @@ import { dirname, resolve } from "node:path";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
+// 敏感模式用片段拼装，避免这个守卫文件自身变成泄露源（仓库对外公开时不用再改它）
+const PERSONAL_ACCOUNT = ["matrix", "ko"].join("");
+const INTERNAL_HOST = ["100", "67", "112", "65"].join(".");
+const SENSITIVE = [
+  new RegExp(INTERNAL_HOST.replace(/\./g, "\\.")),
+  /192\.168\.\d+\.\d+/,
+  new RegExp("/home/" + PERSONAL_ACCOUNT),
+  new RegExp(`["']${PERSONAL_ACCOUNT}["']`),
+];
+
 test("README 里引用的仓库文件都存在", () => {
   const readme = readFileSync(resolve(root, "README.md"), "utf8");
   const refs = new Set<string>();
@@ -42,7 +52,7 @@ test("公开文档不泄露内网地址与个人目录", () => {
     "deploy/matrixcore.service",
     "scripts/run.sh",
   ];
-  const patterns = [/100\.67\.112\.65/, /192\.168\.\d+\.\d+/, /\/home\/acct-a/];
+  const patterns = SENSITIVE.slice(0, 3);
   for (const f of files) {
     const text = readFileSync(resolve(root, f), "utf8");
     for (const p of patterns) {
@@ -53,7 +63,7 @@ test("公开文档不泄露内网地址与个人目录", () => {
 
 test("源码不写死个人账号、内网地址与个人目录", () => {
   // 账号要从配置/环境变量来：源码里不写死具体账号，避免对外交付带出个人信息
-  const patterns = [/100\.67\.112\.65/, /192\.168\.\d+\.\d+/, /\/home\/acct-a/, /"acct-a"|'acct-a'/];
+  const patterns = SENSITIVE;
   const walk = (dir: string): string[] => {
     const out: string[] = [];
     for (const e of readdirSync(dir, { withFileTypes: true })) {
