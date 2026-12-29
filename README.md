@@ -171,7 +171,7 @@ StorePort    持久化
 git clone <仓库地址> matrixcore
 cd matrixcore
 
-# 1. 跑测试（83 项，约 25 秒）
+# 1. 跑测试（84 项，约 25 秒）
 npm test
 
 # 2. 不联网的最小示例：内核 + 自定义工具端口 + 假模型
@@ -222,7 +222,7 @@ packages/protocol-adapters/   协议适配器
   cli/  http/  matrixbot/
 
 examples/                     最小可运行示例（不联网）
-tests/                        83 项测试（node:test）
+tests/                        84 项测试（node:test）
 docs/                         架构、协议、配置、安装、特性文档
 deploy/                       systemd 用户服务模板与环境变量示例
 scripts/                      启动脚本

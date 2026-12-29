@@ -1,5 +1,12 @@
 # CHANGELOG
 
+## 2026-12-29 · 安装文档补 Windows 常驻跑法，测试数口径对齐
+
+- 安装文档只有 systemd 一种常驻方式，而 MatrixStation（Windows 11）上已经用「PowerShell 启动脚本 + 开机计划任务（SYSTEM）」跑通：`docs/06-install.md` 新增「Windows（计划任务常驻）」一节，给出 `env` 逐行注入、按日期切日志的 `run.ps1` 写法、`schtasks /create` 注册命令和 `/health` 验证步骤，并说明值不要带引号、路径用绝对路径两个坑。
+- 上一轮加了 1 项回归测试，文档里的测试数仍写 83：`README.md`、`docs/06-install.md`、`docs/07-features.md` 共 5 处统一改成 84。
+- 机器同步：MatrixStation 的代码副本（69 个文件）与本机 HEAD 全量 MD5 对比一致；最新一条提交 `fa4a4f8` 已推到 Gitea origin 与 GitHub upstream（上次 GitHub 因凭据缺失停在 `3f125c4`，本轮用 `gh auth git-credential` 补推成功）。
+- 测试：`npm test` 84 项全过（约 21 秒）。
+
 ## 2026-12-29 · 端到端测试不再污染生产库，补 pendingTurns 回收断言
 
 - 问题：`tests/cli-model-e2e.test.ts` 拉起子进程时没有剥离 `MATRIXCORE_*` 环境变量（`tests/cli-e2e.test.ts` 有 `cleanEnv()`，它没有）。宿主机上带 `MATRIXCORE_DB_PATH` 和模型网关配置时，子进程直接写进生产库 `~/.matrixcore/core.db` 的 cli 会话：`ses_my5fv5xu_2_n27lu7` 里从 08:00 到 15:29 反复出现测试的「你好 / 收到：你好」，等于每次跑测试都在真写库。

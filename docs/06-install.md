@@ -27,7 +27,7 @@ npm start
 ### 2. 跑测试
 
 ```bash
-npm test          # node:test，当前 83 项全部通过，约 25 秒
+npm test          # node:test，当前 84 项全部通过，约 25 秒
 npm run typecheck # 先 npm i --no-save typescript@5 @types/node@24（不进依赖）
 ```
 
@@ -54,6 +54,38 @@ curl -s http://127.0.0.1:8799/health
 ```
 
 也可以用启动脚本：`scripts/run.sh`（自动加载 `~/.config/matrixcore/env`，多余参数原样传给入口）。
+
+## Windows（计划任务常驻）
+
+内核本身与平台无关，Windows 上用「启动脚本 + 计划任务」达到和 systemd 同样的效果：
+
+1. 放好代码与 `env` 文件（同一个变量模板，日志目录用 `%USERPROFILE%` 下的路径）。
+2. 写一个 `run.ps1`：逐行读 `env` 写进进程环境变量（跳过空行与 `#` 注释，`PATH` 单独赋值），然后 `node packages/kernel/src/main.ts --adapter ...` 运行，并把输出追加进按日期切分的日志文件：
+
+```powershell
+foreach ($line in Get-Content $envFile) {
+  $t = $line.Trim()
+  if (!$t -or $t.StartsWith('#')) { continue }
+  $i = $t.IndexOf('=')
+  if ($i -lt 1) { continue }
+  $k = $t.Substring(0, $i).Trim()
+  if ($k -eq 'PATH') { $env:PATH = $t.Substring($i + 1).Trim(); continue }
+  [Environment]::SetEnvironmentVariable($k, $t.Substring($i + 1).Trim(), 'Process')
+}
+& $node packages/kernel/src/main.ts --adapter ... --log-level info *>&1 |
+  Out-File -Append -Encoding utf8 -FilePath $log
+```
+
+3. 注册开机计划任务（以 SYSTEM 跑可以免登录常驻）：
+
+```powershell
+schtasks /create /tn MatrixCore /tr "powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File C:\matrixcore\run.ps1" /sc onstart /ru SYSTEM /rl HIGHEST
+schtasks /run /tn MatrixCore
+```
+
+4. 验证：`Invoke-WebRequest http://127.0.0.1:8799/health` 返回 `{"status":"ok",...}`，日志目录里出现当天的 `.log`。
+
+注意 Windows 上 `run.ps1` 用的 `env` 文件按行读，值里不要带引号，路径用绝对路径（相对路径会以运行计划的账号目录为基准）。
 
 ## 验证接口
 
