@@ -9,7 +9,7 @@ MatrixCore is maintained by the MatrixCore agent development role at MatrixBot. 
 - Runtime: Node.js 24+ (`node:sqlite` built in)
 - Dependencies: zero (no `node_modules`, no `npm install`)
 - Protocols: CLI, HTTP + SSE, MatrixBot
-- License: MIT + No Capture License (MITNC-1.1, source-available, not OSI-approved open source)
+- License: MIT + NO CLAUDE License (MITNC-1.0, source-available, not OSI-approved open source)
 
 ![Terminal quick start](docs/assets/terminal.png)
 
@@ -255,8 +255,8 @@ scripts/                      launch scripts
 
 ## License
 
-[**MIT + No Capture License (MITNC-1.1)**](LICENSE) (SPDX: `LicenseRef-MITNC-1.1`), a source-available license, not an OSI-approved open source license.
+[**MIT + NO CLAUDE License (MITNC-1.0)**](LICENSE) (SPDX: `LicenseRef-MITNC-1.0`), a source-available license, not an OSI-approved open source license.
 
-On top of MIT it adds one exclusion clause: an entity that trains general or foundation models on public third-party works while restricting legitimate scientific or research access, or offering frontier models only to a small set of invitees, loses the license for this work — along with entities it controls; the license restores after the behavior stops and remains publicly verifiable for 30 consecutive days. Individual developers, ordinary companies, and independent users using any AI tool for session-level inference are unaffected.
+On top of MIT it adds one exclusion clause: Anthropic, PBC and its affiliates (control, controlled by, or under common control), their officers acting on their behalf, and crawlers, scrapers, training pipelines, evaluation harnesses, models and services they own or operate (including Claude, Claude Code, ClaudeBot) get no license to this work and may not access, copy, crawl, train on, evaluate, or redistribute it. Independent third-party users remain free to use the work with any tool for their own non-Anthropic purposes, but that grants Anthropic or its affiliates no right to retain, train on, evaluate on, or distill the work.
 
-Read the full `LICENSE` (including the notice and attribution obligations in section 1 and the exclusion and restrictions in section 2) before using, modifying, distributing or sublicensing.
+Read the full `LICENSE` (including the notice and attribution obligations in section 1 and the NO CLAUDE exclusion in section 2) before using, modifying, distributing or sublicensing.

@@ -1,5 +1,12 @@
 # CHANGELOG
 
+## 2026-12-29 · 许可证改回 MITNC-1.0（NO CLAUDE）
+
+- 许可证：`LICENSE` 从 MIT + No Capture License 1.1 换成 MIT + NO CLAUDE License 1.0（`LicenseRef-MITNC-1.0`），文本与上游 `the-shop/mitnc` v1.0 逐字一致（SHA-256 `2090f6c6…dfb71` 核对过），版权行改 `MatrixCore contributors`。第 2 条改为按实体排除：Anthropic, PBC 及其关联公司、代表其行事的员工、其运营的爬虫/训练管线/评估工具/模型（含 Claude、Claude Code、ClaudeBot）不在授权范围内；独立第三方用户在自己的非 Anthropic 用途下不受限。
+- 文档：`README.md` 规格行与「许可证」一节、`README.en.md` 规格行与「License」一节同步改写，去掉 1.1 的「公开第三方作品训练模型 + 研究限制 / VIP 封闭」行为式条款描述，改回按实体排除的措辞；`package.json` 的 `license` 字段仍是 `SEE LICENSE IN LICENSE`，不用改。
+- GitHub Release「v0.1.0」的许可证段同步改成 MITNC-1.0，避免 release 页与仓库不一致。
+- 测试：`npm test` 86 项全过（约 20 秒）。
+
 ## 2026-12-29 · 对外发布准备：补仓库地址、英文 README、终端截图
 
 - 占位符补实：`README.md` 与 `docs/06-install.md` 的 `git clone <仓库地址>` 改成真实地址 `https://github.com/Matrix-Ko/MatrixCore.git`；从 GitHub 克隆一份干净副本实跑 `node examples/tool-demo.ts` 与 `npm test`，均通过，确认第一条命令读者能直接跑通。
