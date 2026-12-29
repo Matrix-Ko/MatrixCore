@@ -27,7 +27,7 @@
 - `GET /v1/events?channelId=room-1`：SSE 流，事件 `outbound.delta` / `outbound.reasoning` / `outbound.message` / `tool.started` / `tool.finished` / `turn.finished`，数据为 `{type,sessionId,channel,payload}`；15 秒心跳。`outbound.reasoning` 为模型思考增量 `{delta}`；`outbound.message` 为 `{text,reasoning?}`（`reasoning` 是本轮累计思考）；工具进度事件 payload：`tool.started` 为 `{callId,name,args}`，`tool.finished` 为 `{callId,name,status:"ok"|"error",durationMs,preview?,error?}`；`turn.finished` 为 `{turnId,status:"done"|"failed"|"cancelled",durationMs,error?,usage?,stopReason?}`。
 - `POST /v1/cancel` `{"channelId":"room-1"}`：取消该通道当前在途回合，返回 `200 {"cancelled":true|false}`。
 - `GET /v1/capabilities`（需鉴权）：`{protocol,basePath,features:{messages,events,cancel,systemPrompt}}`，用于验证 Bearer token。
-- `GET /health`：`{status,version,uptimeMs,adapters,sessions,pendingTurns}`。
+- `GET /health`：`{status,version,uptimeMs,adapters,sessions,pendingTurns}`；`pendingTurns` 是当前仍有排队或进行中回合的会话数，回合收尾（成功、失败或取消）后归零。
 - 可选 `Authorization: Bearer <MATRIXCORE_HTTP_TOKEN>`。
 - 限流：`MATRIXCORE_HTTP_RATE_LIMIT`（每通道每分钟，默认 120，0 关闭）。
 

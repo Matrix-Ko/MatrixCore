@@ -94,6 +94,28 @@ test("回合失败不会卡死后续消息", async () => {
   await kernel.stop();
 });
 
+test("回合结束后 pendingTurns 归零（成功与失败路径）", async () => {
+  const kernel = new Kernel({
+    logger: silent(),
+    responder: async ({ text }) => {
+      await tick(20);
+      if (text === "boom") throw new Error("bad turn");
+      return text;
+    },
+  });
+  const adapter = new FakeAdapter();
+  await kernel.use(adapter);
+  await kernel.start();
+  adapter.send("one");
+  assert.equal(kernel.health().pendingTurns, 1);
+  await tick(80);
+  assert.equal(kernel.health().pendingTurns, 0);
+  adapter.send("boom");
+  await tick(80);
+  assert.equal(kernel.health().pendingTurns, 0);
+  await kernel.stop();
+});
+
 test("事件总线单个订阅者出错不影响其他订阅者", async () => {
   const errors: unknown[] = [];
   const bus = new EventBus((err) => errors.push(err));

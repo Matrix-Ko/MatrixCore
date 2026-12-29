@@ -1,5 +1,13 @@
 # CHANGELOG
 
+## 2026-12-29 · 端到端测试不再污染生产库，补 pendingTurns 回收断言
+
+- 问题：`tests/cli-model-e2e.test.ts` 拉起子进程时没有剥离 `MATRIXCORE_*` 环境变量（`tests/cli-e2e.test.ts` 有 `cleanEnv()`，它没有）。宿主机上带 `MATRIXCORE_DB_PATH` 和模型网关配置时，子进程直接写进生产库 `~/.matrixcore/core.db` 的 cli 会话：`ses_my5fv5xu_2_n27lu7` 里从 08:00 到 15:29 反复出现测试的「你好 / 收到：你好」，等于每次跑测试都在真写库。
+- 修法：给它补同样的 `cleanEnv()`，子进程不带任何 `MATRIXCORE_` 前缀变量。跑完该测试核对生产库该会话消息数仍是 183、最大 seq 没变，确认不再写入。
+- 心跳疑点复核：上一轮记录的「本机 `pendingTurns` 一直是 1」是误读。日志里 `turn_my8c4g8u` 在 15:07:05 收尾的是更早一回合，15:07:05 的心跳同一时刻开的新回合 `turn_my8d5ebq` 跑了 `durationMs=1822225`（约 30 分 22 秒）到 15:37:28 才收尾，这期间 `pendingTurns=1` 正是该回合在跑。队列清理逻辑本身没漏：新增 1 项回归测试「回合结束后 pendingTurns 归零（成功与失败路径）」，实测两条路径都回到 0。不改代码。
+- 文档：`docs/04-protocol.md` 的 `/health` 一行补清 `pendingTurns` 语义（仍有排队或进行中回合的会话数，回合收尾后归零）。
+- 测试：`npm test` 84 项全过（约 21 秒）。
+
 ## 2026-12-29 · 许可证改为 MITNC-1.1，公开前重写历史脱敏
 
 - 许可证：`LICENSE` 从 MIT 换成 MIT + No Capture License 1.1（`LicenseRef-MITNC-1.1`，源可用，非 OSI 开源），文本与上游 `the-shop/mitnc` v1.1 逐字一致（SHA-256 `0949c239…b35b` 核对过），版权行写 `MatrixCore contributors`。`README.md` 的规格行和「许可证」一节同步改写，`package.json` 补 `license` 字段。
