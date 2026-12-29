@@ -6,6 +6,7 @@
 - 英文 README（`README.en.md`）：按中文 README 逐节对应翻译，保留全部数字口径（零依赖、18 个文件约 3000 行、86 项测试、许可证措辞「source-available, not OSI-approved open source」），并链回中文版；中文 README 顶部加语言切换行。
 - 终端截图 `docs/assets/terminal.png`：内容全部来自本机实跑输出（`node -v`、`node examples/tool-demo.ts`、`npm test` 的 node:test 汇总），字号、配色按深色终端渲染，中文用 Noto Sans CJK SC 回退字体；README 快速开始一节引用。
 - 新增 2 项回归测试（`tests/docs.test.ts`）：一是 `README.md` / `README.en.md` / `docs/06-install.md` 的 `git clone` 行不得含 `<…>` 占位且必须指向真实仓库地址，二是 README 引用的图片文件必须存在；`README.en.md` 同时纳入脱敏扫描名单。测试总数 84 → 86，`README.md`、`README.en.md`、`docs/06-install.md`、`docs/07-features.md` 相关口径同步更新。
+- 发布：提交 `c770ea4` 推到 GitHub upstream 与 Gitea origin；打附注标签 `v0.1.0` 并推两个远端；GitHub 上创建 Release「MatrixCore v0.1.0」（release notes 写明定位、能力清单、快速开始与许可证措辞，不称开源）。发布后核对 raw README、`README.en.md`、`docs/assets/terminal.png` 均可公开访问（200）。
 - 测试：`npm test` 86 项全过（约 20 秒）。
 
 ## 2026-12-29 · 安装文档补 Windows 常驻跑法，测试数口径对齐
