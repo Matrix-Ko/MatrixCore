@@ -10,7 +10,7 @@
 ## 拿到代码
 
 ```bash
-git clone <仓库地址> matrixcore
+git clone https://github.com/Matrix-Ko/MatrixCore.git matrixcore
 cd matrixcore
 node -v          # 应为 v24 以上
 ```
@@ -27,7 +27,7 @@ npm start
 ### 2. 跑测试
 
 ```bash
-npm test          # node:test，当前 84 项全部通过，约 25 秒
+npm test          # node:test，当前 86 项全部通过，约 25 秒
 npm run typecheck # 先 npm i --no-save typescript@5 @types/node@24（不进依赖）
 ```
 

@@ -1,5 +1,13 @@
 # CHANGELOG
 
+## 2026-12-29 · 对外发布准备：补仓库地址、英文 README、终端截图
+
+- 占位符补实：`README.md` 与 `docs/06-install.md` 的 `git clone <仓库地址>` 改成真实地址 `https://github.com/Matrix-Ko/MatrixCore.git`；从 GitHub 克隆一份干净副本实跑 `node examples/tool-demo.ts` 与 `npm test`，均通过，确认第一条命令读者能直接跑通。
+- 英文 README（`README.en.md`）：按中文 README 逐节对应翻译，保留全部数字口径（零依赖、18 个文件约 3000 行、86 项测试、许可证措辞「source-available, not OSI-approved open source」），并链回中文版；中文 README 顶部加语言切换行。
+- 终端截图 `docs/assets/terminal.png`：内容全部来自本机实跑输出（`node -v`、`node examples/tool-demo.ts`、`npm test` 的 node:test 汇总），字号、配色按深色终端渲染，中文用 Noto Sans CJK SC 回退字体；README 快速开始一节引用。
+- 新增 2 项回归测试（`tests/docs.test.ts`）：一是 `README.md` / `README.en.md` / `docs/06-install.md` 的 `git clone` 行不得含 `<…>` 占位且必须指向真实仓库地址，二是 README 引用的图片文件必须存在；`README.en.md` 同时纳入脱敏扫描名单。测试总数 84 → 86，`README.md`、`README.en.md`、`docs/06-install.md`、`docs/07-features.md` 相关口径同步更新。
+- 测试：`npm test` 86 项全过（约 20 秒）。
+
 ## 2026-12-29 · 安装文档补 Windows 常驻跑法，测试数口径对齐
 
 - 安装文档只有 systemd 一种常驻方式，而 MatrixStation（Windows 11）上已经用「PowerShell 启动脚本 + 开机计划任务（SYSTEM）」跑通：`docs/06-install.md` 新增「Windows（计划任务常驻）」一节，给出 `env` 逐行注入、按日期切日志的 `run.ps1` 写法、`schtasks /create` 注册命令和 `/health` 验证步骤，并说明值不要带引号、路径用绝对路径两个坑。

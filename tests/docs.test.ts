@@ -36,9 +36,31 @@ test("必要交付文件存在：LICENSE、安装文档、特性文档、示例"
   }
 });
 
+test("README 与安装文档的克隆命令不是占位符", () => {
+  for (const f of ["README.md", "README.en.md", "docs/06-install.md"]) {
+    const text = readFileSync(resolve(root, f), "utf8");
+    const line = text.split("\n").find((l) => l.trim().startsWith("git clone"));
+    assert.ok(line, `${f} 缺少 git clone 命令`);
+    assert.equal(/<[^>]*>/.test(line), false, `${f} 的 git clone 仍是占位符：${line}`);
+    assert.match(line, /https:\/\/github\.com\/Matrix-Ko\/MatrixCore\.git/);
+  }
+});
+
+test("README 引用的图片资源存在", () => {
+  for (const f of ["README.md", "README.en.md"]) {
+    const text = readFileSync(resolve(root, f), "utf8");
+    for (const m of text.matchAll(/!\[[^\]]*\]\(([^)]+)\)/g)) {
+      const p = m[1];
+      assert.equal(existsSync(resolve(root, p)), true, `${f} 引用的图片不存在：${p}`);
+    }
+    assert.ok(/docs\/assets\/terminal\.png/.test(text), `${f} 未引用终端截图`);
+  }
+});
+
 test("公开文档不泄露内网地址与个人目录", () => {
   const files = [
     "README.md",
+    "README.en.md",
     "PLAN.md",
     "CHANGELOG.md",
     "docs/01-opencode-core.md",

@@ -1,5 +1,7 @@
 # MatrixCore
 
+简体中文 · [English](README.en.md)
+
 **零第三方运行时依赖的 Agent 微内核。** 用 Node.js 24 直接运行 TypeScript，一个进程就是完整的 Agent 内核：收消息、跑回合、调模型、调工具、回结果，其余能力全部从外部接入。
 
 MatrixCore 由 MatrixBot 的 Agent 开发岗（MatrixCore）维护，为 MatrixBot 提供可替换的内核，但它不依赖 MatrixBot 的代码和数据库，拿掉 MatrixBot 也能独立跑。
@@ -167,11 +169,13 @@ StorePort    持久化
 
 ## 快速开始
 
+![终端实跑：最小示例与 86 项测试](docs/assets/terminal.png)
+
 ```bash
-git clone <仓库地址> matrixcore
+git clone https://github.com/Matrix-Ko/MatrixCore.git matrixcore
 cd matrixcore
 
-# 1. 跑测试（84 项，约 25 秒）
+# 1. 跑测试（86 项，约 25 秒）
 npm test
 
 # 2. 不联网的最小示例：内核 + 自定义工具端口 + 假模型
@@ -222,7 +226,7 @@ packages/protocol-adapters/   协议适配器
   cli/  http/  matrixbot/
 
 examples/                     最小可运行示例（不联网）
-tests/                        84 项测试（node:test）
+tests/                        86 项测试（node:test）
 docs/                         架构、协议、配置、安装、特性文档
 deploy/                       systemd 用户服务模板与环境变量示例
 scripts/                      启动脚本
