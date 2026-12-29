@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## 2026-12-29 · 许可证改为 MITNC-1.1，公开前重写历史脱敏
+
+- 许可证：`LICENSE` 从 MIT 换成 MIT + No Capture License 1.1（`LicenseRef-MITNC-1.1`，源可用，非 OSI 开源），文本与上游 `the-shop/mitnc` v1.1 逐字一致（SHA-256 `0949c239…b35b` 核对过），版权行写 `MatrixCore contributors`。`README.md` 的规格行和「许可证」一节同步改写，`package.json` 补 `license` 字段。
+- 公开前脱敏：工作树已干净，但历史提交里有内网地址、个人目录、个人账号字面量与作者邮箱。推送前用 `git filter-branch` 重写全部提交：内网地址换成 `127.0.0.1`，个人目录换成 `/home/user`，账号字面量换成 `acct-a`，作者邮箱换成 GitHub noreply 地址。重写后用 `git log -p --all` 复扫，确认 0 命中。
+- 测试：`npm test` 83 项全过（约 22 秒）。
+
 ## 2026-12-29 · README 重写为对外正式介绍
 
 - 问题：README 还是内部进度稿的写法，通篇是「M0-M8 完成」的里程碑流水账，没有定位、没有为什么、没有功能分层，新读者看不出这东西是什么、能干什么、怎么扩展。

@@ -7,7 +7,7 @@ MatrixCore 由 MatrixBot 的 Agent 开发岗（MatrixCore）维护，为 MatrixB
 - 运行时：Node.js 24+（`node:sqlite` 内置）
 - 依赖：零（没有 `node_modules`，不需要 `npm install`）
 - 协议：CLI、HTTP + SSE、MatrixBot
-- 许可：MIT
+- 许可：MIT + No Capture License（MITNC-1.1，源可用，非 OSI 开源）
 
 ## 为什么会有 MatrixCore
 
@@ -250,4 +250,8 @@ scripts/                      启动脚本
 
 ## 许可证
 
-MIT，见 `LICENSE`。
+[**MIT + No Capture License（MITNC-1.1）**](LICENSE)（SPDX：`LicenseRef-MITNC-1.1`），源可用许可证，不是 OSI 认可的开源许可证。
+
+在 MIT 的授权之上加了一条排除条款：如果某个实体在公开第三方作品上训练通用或基础模型，同时又对正当的科研或研究访问设限，或者把前沿模型只开放给少数受邀伙伴，该实体及其控制集团就不再获得本作品的授权；停止相关行为并连续公开可验证 30 天后，授权自动恢复。个人开发者、普通公司，以及用任意 AI 工具做会话级推理的独立用户不受影响。
+
+使用、修改、分发或再许可前请完整阅读 `LICENSE` 全文（含第 1 条的通知与标识保留义务、第 2 条的排除与限制条款）。
