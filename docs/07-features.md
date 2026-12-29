@@ -12,9 +12,9 @@ MatrixCore 是一个零第三方运行时依赖、用 TypeScript + Node.js 24 �
 
 1. 统一消息模型：`Event` / `Session` / `Turn` / `Message` / `Channel`
 2. 事件总线
-3. Agent 注册表（Agent 只是配置，不含循环逻辑）
-4. 会话与回合调度（inbox 队列、插话、取消、持久化、重启恢复）
-5. 回合循环：准入 → 拼上下文 → 调模型 → 调工具 → 收尾，阶段化
+3. Agent 身份（进程内一个 Agent，id 来自 `--agent` / `MATRIXCORE_AGENT_ID`，只带配置，不含循环逻辑）
+4. 会话与回合调度（每会话串行队列、队列上限保护、取消、持久化、重启恢复）
+5. 回合循环：准入 → 拼上下文 → 调模型 → 调工具 → 收尾，阶段化，提供 `beforeModel` / `afterTool` 钩子
 6. 端口接口（只有接口，无实现，共六类）：`ModelPort`、`ToolPort`、`PromptPort`、`PolicyPort`（策略）、`ContextPort`、`StorePort`；另有协议适配器接口 `ProtocolAdapter`（定义在 `protocol/`，不在 `ports/`）
 7. 生命周期：配置加载、健康检查、优雅退出、结构化 JSON 日志
 
