@@ -176,7 +176,7 @@ A minimal runnable example is `examples/tool-demo.ts`: assembles the kernel in-p
 git clone https://github.com/Matrix-Ko/MatrixCore.git matrixcore
 cd matrixcore
 
-# 1. Run tests (86 tests, ~25s)
+# 1. Run tests (86 tests, ~20s)
 npm test
 
 # 2. Offline minimal example: kernel + custom tool port + fake model

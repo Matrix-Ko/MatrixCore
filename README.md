@@ -175,7 +175,7 @@ StorePort    持久化
 git clone https://github.com/Matrix-Ko/MatrixCore.git matrixcore
 cd matrixcore
 
-# 1. 跑测试（86 项，约 25 秒）
+# 1. 跑测试（86 项，约 20 秒）
 npm test
 
 # 2. 不联网的最小示例：内核 + 自定义工具端口 + 假模型

@@ -1,5 +1,10 @@
 # CHANGELOG
 
+## 2026-12-30 · 统一测试耗时口径（约 20 秒），v0.1.0 标签对齐 main
+
+- 口径统一：实测两次 `npm test` 均为 86 项全过、约 21 秒，`README.md` / `README.en.md` / `docs/06-install.md` / `docs/07-features.md` 的「约 25 秒 / ~25s」统一改成「约 20 秒 / ~20s」，与 GitHub Release 正文一致。
+- 标签对齐：`v0.1.0` 标签原先指向 `c770ea4`，下载的源码包 `LICENSE` 还是旧的 MITNC-1.1；现移到当前提交，源码包 `LICENSE` 为 MITNC-1.0，与 Release 页说明一致。
+
 ## 2026-12-29 · 许可证改回 MITNC-1.0（NO CLAUDE）
 
 - 许可证：`LICENSE` 从 MIT + No Capture License 1.1 换成 MIT + NO CLAUDE License 1.0（`LicenseRef-MITNC-1.0`），文本与上游 `the-shop/mitnc` v1.0 逐字一致（SHA-256 `2090f6c6…dfb71` 核对过），版权行改 `MatrixCore contributors`。第 2 条改为按实体排除：Anthropic, PBC 及其关联公司、代表其行事的员工、其运营的爬虫/训练管线/评估工具/模型（含 Claude、Claude Code、ClaudeBot）不在授权范围内；独立第三方用户在自己的非 Anthropic 用途下不受限。
